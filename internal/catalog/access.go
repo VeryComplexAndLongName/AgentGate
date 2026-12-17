@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS sessions(
  digest BLOB PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS git_credentials(
+ provider TEXT PRIMARY KEY CHECK(provider IN ('github','gitea')),
+ origin TEXT NOT NULL, encrypted BLOB NOT NULL, automatic INTEGER NOT NULL, updated INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chats(
  id INTEGER PRIMARY KEY AUTOINCREMENT, workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
  remote TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, status TEXT NOT NULL,
@@ -54,10 +58,11 @@ type account struct {
 	Disabled bool   `json:"disabled"`
 }
 type access struct {
-	db        *sql.DB
-	setupFile string
-	mu        sync.Mutex
-	attempts  []time.Time
+	db           *sql.DB
+	setupFile    string
+	mu           sync.Mutex
+	attempts     []time.Time
+	copyAttempts []time.Time
 }
 
 func token() string { b := make([]byte, 32); _, _ = rand.Read(b); return hex.EncodeToString(b) }

@@ -72,10 +72,14 @@ func (cfg Config) Normalize(r *Request) error {
 	if !ValidName(r.Folder) {
 		return errors.New("Choose a single folder name using letters, numbers, underscores, dots or hyphens.")
 	}
-	if len(r.Token) > 1024 || strings.ContainsAny(r.Token, "\x00\r\n ") || len(r.Username) > 120 || strings.ContainsAny(r.Username, ":\r\n\x00") {
+	return ValidateCredentials(host, r.Username, r.Token)
+}
+
+func ValidateCredentials(host, username, token string) error {
+	if len(token) > 1024 || strings.ContainsAny(token, "\x00\r\n ") || len(username) > 120 || strings.ContainsAny(username, ":\r\n\x00") {
 		return errors.New("Invalid Git credentials.")
 	}
-	if r.Token != "" && host != GitHub && r.Username == "" {
+	if token != "" && host != GitHub && username == "" {
 		return errors.New("Enter your Gitea username with the access token.")
 	}
 	return nil

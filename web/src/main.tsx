@@ -1,3 +1,4 @@
+import { Settings } from "./settings";
 import { GitButton } from "./git";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,6 +9,7 @@ import {
   FolderPlus,
   LogOut,
   KeyRound,
+  Settings as Gear,
   MessageSquare,
   Moon,
   Plus,
@@ -270,6 +272,18 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                 {name}
               </a>
             ))}
+            {owner && (
+              <a
+                href="#settings"
+                title="Settings"
+                aria-label="Settings"
+                className="settings-link"
+                aria-current={page === "settings" ? "page" : undefined}
+              >
+                <Gear />
+                <span>Settings</span>
+              </a>
+            )}
           </nav>
           <div className="tools">
             <button
@@ -303,7 +317,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
           </div>
         </div>
       </header>
-      {page === "password" ? (
+      {page === "settings" && owner ? (
+        <Settings />
+      ) : page === "password" ? (
         <main className="page content">
           <Credentials
             mode="password"

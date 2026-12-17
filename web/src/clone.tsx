@@ -1,3 +1,4 @@
+import { useGitAccount, AccountHint } from "./settings";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GitFork, MessageSquare, X } from "lucide-react";
 import { request, send, message, type Workspace } from "./api";
@@ -101,6 +102,7 @@ function CloneDialog({
     [path, setPath] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const saved = useGitAccount(provider);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -194,8 +196,19 @@ function CloneDialog({
             finishes.
           </p>
         )}
-        <details key={provider}>
-          <summary>Private repository</summary>
+        {saved && <AccountHint account={saved} />}
+        <details
+          key={provider}
+          onToggle={(e) => {
+            if (!e.currentTarget.open) {
+              for (const field of e.currentTarget.querySelectorAll("input"))
+                field.value = "";
+            }
+          }}
+        >
+          <summary>
+            {saved ? "Use a different token once" : "Private repository"}
+          </summary>
           <label>
             Git username
             <input

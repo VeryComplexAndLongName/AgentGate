@@ -394,7 +394,7 @@ paths:
   /workspaces/{id}/git:
     post:
       operationId: workspaceGit
-      description: Owner only. Inspect or change the registered repository. Supply the branch and head returned by status for every other action. Push requires explicit confirmation, a token and a matching remote URL.
+      description: Owner only. Inspect or change the registered repository. Supply the branch and head returned by status for every other action. Push requires explicit confirmation, a saved or temporary token and a matching remote URL. For pull and push, supplied tokens override automatic credentials.
       security: [{ session: [], writeHeader: [] }]
       parameters:
         - name: id
@@ -469,6 +469,132 @@ paths:
                   diff: { type: string }
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /settings/git:
+    get:
+      operationId: gitAccounts
+      description: Owner only. Metadata for GitHub and the configured Gitea service, without tokens.
+      responses:
+        "200":
+          description: Git accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                    [
+                      provider,
+                      origin,
+                      username,
+                      saved,
+                      automatic,
+                      unavailable,
+                      updated,
+                    ]
+                  properties:
+                    provider: { type: string, enum: [github, gitea] }
+                    origin: { type: string }
+                    username: { type: string }
+                    saved: { type: boolean }
+                    automatic: { type: boolean }
+                    unavailable: { type: boolean }
+                    updated:
+                      {
+                        type: integer,
+                        format: int64,
+                        description: Unix seconds or zero,
+                      }
+        default: { $ref: "#/components/responses/Error" }
+  /settings/git/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema: { type: string, enum: [github, gitea] }
+    put:
+      description: Owner only. Save or replace credentials for the exact configured origin. Gitea requires a username.
+      operationId: saveGitAccount
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [origin, token]
+              properties:
+                origin: { type: string, format: uri }
+                username: { type: string, maxLength: 120 }
+                token:
+                  {
+                    type: string,
+                    minLength: 1,
+                    maxLength: 1024,
+                    writeOnly: true,
+                  }
+                automatic: { type: boolean, default: true }
+      responses:
+        "204": { description: Settings updated }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      description: Owner only. Enable or disable automatic use.
+      operationId: toggleGitAccount
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [origin, automatic]
+              properties:
+                origin: { type: string, format: uri }
+                automatic: { type: boolean }
+      responses:
+        "204": { description: Settings updated }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteGitAccount
+      security: [{ session: [], writeHeader: [] }]
+      description: Owner only. Remove the saved account without revoking the token at the provider.
+      responses:
+        "204": { description: Settings updated }
+        default: { $ref: "#/components/responses/Error" }
+  /settings/git/{provider}/copy:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema: { type: string, enum: [github, gitea] }
+    post:
+      description: Owner only. Verify the current AgentGate password for each copy. Failed attempts are rate limited.
+      operationId: copyGitToken
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [origin, password]
+              properties:
+                origin: { type: string, format: uri }
+                password: { type: string, writeOnly: true }
+      responses:
+        "200":
+          description: Sensitive clipboard value. Do not cache.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string, readOnly: true }
+        default: { $ref: "#/components/responses/Error" }
   /clone:
     get:
       operationId: readCloneStatus
@@ -489,7 +615,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: cloneRepository
-      description: Clone a GitHub or configured Gitea project and register a Codex workspace.
+      description: Clone a GitHub or configured Gitea project and register a Codex workspace. A supplied token overrides automatic credentials.
       security: [{ session: [], writeHeader: [] }]
       requestBody:
         required: true

@@ -11,7 +11,7 @@ export default defineConfig({
   testDir: "./tests",
   use: { baseURL },
   webServer: {
-    command: `"${join(process.cwd(), "bin", process.platform === "win32" ? "agentgate.exe" : "agentgate")}" -port 18787 -root "${process.cwd()}" -codex-socket "${join(dir, "test.sock")}" -data "${dir}"`,
+    command: `"${join(process.cwd(), "bin", process.platform === "win32" ? "agentgate.exe" : "agentgate")}" -port 18787 -gitea https://git.example.test -root "${process.cwd()}" -codex-socket "${join(dir, "test.sock")}" -data "${dir}"`,
     url: baseURL + "/api/v1/health",
   },
 });

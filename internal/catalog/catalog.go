@@ -75,9 +75,11 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	if err := auth.prepare(); err != nil {
 		return nil, err
 	}
-	jobs := &chats{db: db, cfg: cfg}
+	accounts := &gitAccounts{db: db, cfg: cfg}
+	jobs := &chats{db: db, cfg: cfg, accounts: accounts}
 	mux := http.NewServeMux()
 	auth.routes(mux)
+	accounts.routes(mux, auth)
 	jobs.routes(mux)
 	jobs.cloneRoutes(mux)
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/git", jobs.git)

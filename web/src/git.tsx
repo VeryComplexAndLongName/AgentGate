@@ -1,3 +1,4 @@
+import { useGitAccount, AccountHint } from "./settings";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -73,6 +74,7 @@ function GitDialog({
     [url, setUrl] = useState("");
   const current =
     state?.remotes.find((r) => r.name === remote) || state?.remotes[0];
+  const saved = useGitAccount(current?.url || "");
   const path = "workspaces/" + workspace.id + "/git";
   const base = { head: state?.head, branch: state?.branch };
   async function run(action: string, params: object = {}) {
@@ -143,8 +145,7 @@ function GitDialog({
     void run(action, {
       remote: current.name,
       url: current.url,
-      username,
-      token,
+      ...(token ? { username, token } : {}),
       confirm: push,
     });
   }
@@ -350,29 +351,46 @@ function GitDialog({
                   </p>
                   {current.url && (
                     <>
-                      <div className="git-pair">
-                        <label>
-                          Git username
-                          <input
-                            autoComplete="off"
-                            placeholder="Required for Gitea tokens"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                          />
-                        </label>
-                        <label>
-                          Access token
-                          <input
-                            type="password"
-                            autoComplete="new-password"
-                            value={token}
-                            onChange={(e) => setToken(e.target.value)}
-                          />
-                        </label>
-                      </div>
+                      {saved && <AccountHint account={saved} />}
+                      <details
+                        key={current.name}
+                        open={!saved}
+                        onToggle={(e) => {
+                          if (!e.currentTarget.open) {
+                            setToken("");
+                            setUsername("");
+                          }
+                        }}
+                      >
+                        <summary>
+                          {saved
+                            ? "Use a different token once"
+                            : "One-time credentials"}
+                        </summary>
+                        <div className="git-pair">
+                          <label>
+                            Git username
+                            <input
+                              autoComplete="off"
+                              placeholder="Required for Gitea tokens"
+                              value={username}
+                              onChange={(e) => setUsername(e.target.value)}
+                            />
+                          </label>
+                          <label>
+                            Access token
+                            <input
+                              type="password"
+                              autoComplete="new-password"
+                              value={token}
+                              onChange={(e) => setToken(e.target.value)}
+                            />
+                          </label>
+                        </div>
+                      </details>
                       <p className="note">
-                        Credentials are used once. Push needs a write token.
-                        Only commits on {state.branch} will be sent.
+                        Push needs a write token. Only commits on {state.branch}{" "}
+                        will be sent.
                       </p>
                       {!!changes.length && (
                         <p>Commit or move local changes before pulling.</p>
@@ -388,7 +406,7 @@ function GitDialog({
                         </button>
                         <button
                           className="primary"
-                          disabled={!state.head || !token}
+                          disabled={!state.head || (!token && !saved)}
                           onClick={() => sync("push")}
                         >
                           <ArrowUp />

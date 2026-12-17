@@ -18,7 +18,7 @@ Only the owner SHALL inspect repository state, create a branch, switch between l
 - **THEN** a write based on stale state is refused
 
 ### Requirement: Remote synchronization
-The owner SHALL be able to select or add a configured GitHub or Gitea remote and pull or push the current branch with temporary credentials.
+The owner SHALL be able to select or add a configured GitHub or Gitea remote and pull or push the current branch using saved credentials or temporary credentials.
 
 #### Scenario: Divergent history
 - **WHEN** a pull requires a merge or push requires force
