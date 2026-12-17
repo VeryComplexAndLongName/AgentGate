@@ -1,13 +1,14 @@
 [Unit]
 Description=AgentGate Workbench
-After=network.target agentgate-codex.socket
-Requires=agentgate-codex.socket
+After=network.target agentgate-codex.socket agentgate-git.socket
+Requires=agentgate-codex.socket agentgate-git.socket
 
 [Service]
 User=agentgate
 Group=agentgate
 WorkingDirectory=/var/lib/agentgate
-ExecStart=/opt/agentgate/agentgate -data /var/lib/agentgate -root /srv/agentgate/projects -codex-socket /run/agentgate-codex.sock
+EnvironmentFile=-/etc/agentgate/git.env
+ExecStart=/opt/agentgate/agentgate -data /var/lib/agentgate -root /srv/agentgate/projects -codex-socket /run/agentgate-codex.sock -git-socket /run/agentgate-git.sock $GIT_FLAGS
 Restart=on-failure
 UMask=0077
 ProtectSystem=strict

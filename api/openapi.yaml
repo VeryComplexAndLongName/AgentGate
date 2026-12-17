@@ -391,6 +391,49 @@ paths:
             },
         },
     }
+  /clone:
+    get:
+      operationId: readCloneStatus
+      description: Owner only. Inspect configuration and last in-memory clone result.
+      responses:
+        "200":
+          description: Configuration and last job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, gitea, relay, job]
+                properties:
+                  enabled: { type: boolean }
+                  gitea: { type: string }
+                  relay: { type: boolean }
+                  job: { $ref: "#/components/schemas/CloneJob" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: cloneRepository
+      description: Clone a GitHub or configured Gitea project and register a Codex workspace.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              additionalProperties: false
+              properties:
+                source: { type: string, format: uri }
+                folder: { type: string, maxLength: 120 }
+                username: { type: string, maxLength: 120 }
+                token: { type: string, maxLength: 1024, writeOnly: true }
+      responses:
+        "202":
+          description: Clone accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CloneJob" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /codex:
     {
       "get":
@@ -684,6 +727,14 @@ components:
         description: Send the value 1 on writes,
       }
   schemas:
+    CloneJob:
+      type: object
+      required: [state]
+      properties:
+        state: { type: string, enum: ["", running, completed, failed] }
+        folder: { type: string }
+        error: { type: string }
+        workspace: { $ref: "#/components/schemas/Workspace" }
     User:
       {
         "type": "object",

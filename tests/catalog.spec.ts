@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 test("save, reopen and forget a directory on desktop and mobile", async ({
   page,
 }) => {
+  test.setTimeout(60000);
   await page.goto("/");
   await page
     .getByLabel("Setup code")
@@ -17,6 +18,14 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByLabel("New password").fill("testing-ui-owner");
   await page.getByRole("button", { name: "Create owner account" }).click();
   await expect(page.getByText("No workspaces yet")).toBeVisible();
+  await page.getByRole("button", { name: "Clone repository" }).click();
+  const clone = page.getByRole("dialog");
+  await clone
+    .getByLabel("Repository URL or owner/repository")
+    .fill("https://unsupported.invalid/org/repo");
+  await clone.getByRole("button", { name: "Clone", exact: true }).click();
+  await expect(clone.getByRole("alert")).toBeVisible();
+  await clone.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Add workspace" }).click();
   const modal = page.getByRole("dialog");
   await modal.locator("input").fill("invalid");
@@ -53,23 +62,37 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("button", { name: "Add workspace" }).click();
   await modal.locator("input").fill(process.cwd() + "/web");
   await modal.getByRole("button", { name: "Add workspace" }).click();
-  await page.route("**/api/v1/codex", (route) =>
-    route.fulfill({
+  let connected = false;
+  await page.route("**/api/v1/codex/login", (route) => {
+    connected = true;
+    return route.fulfill({
       json: {
-        account: { type: "chatgpt" },
-        models: [
-          {
-            model: "test",
-            displayName: "Test model",
-            defaultReasoningEffort: "low",
-            supportedReasoningEfforts: [
-              { reasoningEffort: "low" },
-              { reasoningEffort: "high" },
+        device: {
+          verificationUrl: "https://auth.openai.com/",
+          userCode: "demo",
+        },
+      },
+    });
+  });
+  await page.route("**/api/v1/codex", (route) =>
+    !connected
+      ? route.fulfill({ json: { account: { type: "" } } })
+      : route.fulfill({
+          json: {
+            account: { type: "chatgpt" },
+            models: [
+              {
+                model: "test",
+                displayName: "Test model",
+                defaultReasoningEffort: "low",
+                supportedReasoningEfforts: [
+                  { reasoningEffort: "low" },
+                  { reasoningEffort: "high" },
+                ],
+              },
             ],
           },
-        ],
-      },
-    }),
+        }),
   );
   let started = false,
     approved = false;
@@ -79,7 +102,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
       expect(data).toMatchObject({
         model: "test",
         effort: "high",
-        message: "Run tests",
+        message: "Run\ntests",
       });
       started = true;
       return route.fulfill({ status: 202, json: { id: 5 } });
@@ -127,9 +150,29 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     return route.fulfill({ status: 204 });
   });
   await page.getByRole("link", { name: /^Chat in/ }).click();
-  await page.getByLabel("Reasoning effort").selectOption("high");
-  await page.getByLabel("Message", { exact: true }).fill("Run tests");
-  await page.getByRole("button", { name: "Send message" }).click();
+  const input = page.getByLabel("Message", { exact: true });
+  await input.fill("Run");
+  await input.press("Shift+Enter");
+  await input.pressSequentially("tests");
+  await expect(input).toHaveValue("Run\ntests");
+  await expect(page.getByRole("combobox", { name: "Model" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+  await expect(page.getByText("Open OpenAI sign-in")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Model -/ })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(input).toHaveValue("Run\ntests");
+  await page.getByRole("button", { name: /^Model -/ }).click();
+  await expect(page.getByRole("dialog", { name: "Model" })).toBeInViewport({
+    ratio: 1,
+  });
+  await page.getByRole("button", { name: "Test model", exact: true }).click();
+  await page.getByRole("button", { name: /^Reasoning effort -/ }).click();
+  await page.getByRole("button", { name: "high", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Send message" }),
+  ).toBeEnabled();
+  await input.press("Enter");
   await expect(page.getByText("Waiting for you")).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Allow once" }).click();
@@ -142,4 +185,54 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Use light theme" }).click();
   await page.screenshot({ path: test.info().outputPath("desktop.png") });
+  let cloned = false;
+  await page.route("**/api/v1/clone", (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({
+        source: "https://git.example.test/team/project.git",
+        folder: "server-project",
+        username: "reader",
+        token: "test-only",
+      });
+      cloned = true;
+      return route.fulfill({
+        status: 202,
+        json: { state: "running", folder: "server-project" },
+      });
+    }
+    return route.fulfill({
+      json: {
+        enabled: true,
+        gitea: "https://git.example.test",
+        relay: true,
+        job: cloned
+          ? {
+              state: "completed",
+              folder: "server-project",
+              workspace: {
+                id: 3,
+                agent: "codex",
+                path: "/projects/server-project",
+              },
+            }
+          : { state: "" },
+      },
+    });
+  });
+  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await page.getByRole("button", { name: "Clone repository" }).click();
+  await clone
+    .getByLabel("Repository URL or owner/repository")
+    .fill("https://git.example.test/team/project.git");
+  await expect(clone.getByLabel("Provider")).toHaveValue(
+    "https://git.example.test",
+  );
+  await clone.getByLabel("Server folder (optional)").fill("server-project");
+  await clone.getByText("Private repository").click();
+  await clone.getByLabel("Git username").fill("reader");
+  await clone.getByLabel("Read access token").fill("test-only");
+  await clone.getByRole("button", { name: "Clone", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Open server-project" }),
+  ).toHaveAttribute("href", "#chat/new-3");
 });

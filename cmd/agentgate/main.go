@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/catalog"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 	"github.com/VeryComplexAndLongName/AgentGate/web"
 )
 
@@ -19,7 +20,26 @@ func main() {
 	data := flag.String("data", "", "private directory for the workspace database")
 	rootDir := flag.String("root", "", "allowed server workspace directory (required for Codex)")
 	socket := flag.String("codex-socket", "", "private worker socket (defaults to local Codex CLI)")
+	var git repository.Config
+	flag.StringVar(&git.Gitea, "gitea", "", "trusted Gitea origin without a trailing slash")
+	flag.StringVar(&git.Socket, "git-socket", "", "private Git worker socket")
+	flag.StringVar(&git.Relay, "git-relay", "", "optional loopback HTTPS relay for Gitea")
+	flag.StringVar(&git.CA, "git-ca", "", "relay CA certificate")
+	worker := flag.Bool("git-worker", false, "serve one clone request on stdio")
 	flag.Parse()
+	if *worker {
+		git.Root = *rootDir
+		if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" && git.Relay != "" {
+			git.CA = filepath.Join(dir, "ca.pem")
+		}
+		if !filepath.IsAbs(git.Root) || git.Check() != nil {
+			log.Fatal("invalid Git worker configuration")
+		}
+		if err := git.Serve(os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *port < 1 || *port > 65535 {
 		log.Fatal("invalid port")
 	}
@@ -43,7 +63,7 @@ func main() {
 		log.Fatal(err)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
-	handler, err := catalog.Handler(db, root, addr, catalog.Config{Data: *data, Root: *rootDir, Socket: *socket})
+	handler, err := catalog.Handler(db, root, addr, catalog.Config{Git: git, Data: *data, Root: *rootDir, Socket: *socket})
 	if err != nil {
 		log.Fatal(err)
 	}

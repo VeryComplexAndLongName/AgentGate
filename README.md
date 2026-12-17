@@ -25,8 +25,8 @@ Open [the workbench](http://127.0.0.1:8787). Without `-root` coding is disabled.
 
 1. Use the private setup-code file under the data directory once to create an owner. Choose a username and a password of at least 12 characters.
 2. Open **Agents** and select **Sign in with ChatGPT**. Enter the displayed code at the official OpenAI page. Your plan and limits apply. Use the same owner login on each device.
-3. Clone a trusted repository under the configured root as the worker user. Select **Add workspace**, choose the directory and select OpenAI Codex.
-4. Open **Chat** for the project. Choose a model and effort. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. Only one turn runs at a time.
+3. In **Workspaces** select **Clone repository**. Paste a GitHub or configured Gitea URL or choose a provider and enter owner/repository. Set an optional folder name. For private repositories expand **Private repository** and provide a read token and Git username. The server registers the checkout for Codex. Use **Add workspace** for an existing directory. See [Git and LAN setup](docs/git.md).
+4. Open **Chat** for the project. Choose a model and effort. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. Only one turn runs at a time.
 5. You can close the laptop. Select the conversation on return to see the result or a pending request. A server restart interrupts work. Check files before continuing. Forgetting a workspace deletes its AgentGate chats and leaves project files and the CLI's own history intact.
 
 ## Development

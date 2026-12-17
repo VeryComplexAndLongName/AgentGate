@@ -67,6 +67,10 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		}
 		cfg.Root = p
 	}
+	cfg.Git.Root = cfg.Root
+	if err := cfg.Git.Check(); err != nil {
+		return nil, err
+	}
 	auth := &access{db: db, setupFile: setupPath(cfg.Data)}
 	if err := auth.prepare(); err != nil {
 		return nil, err
@@ -75,6 +79,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	mux := http.NewServeMux()
 	auth.routes(mux)
 	jobs.routes(mux)
+	jobs.cloneRoutes(mux)
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
 			dbError(w)
@@ -138,10 +143,13 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 			fail(w, 400, "Choose a folder under the configured workspace root.")
 			return
 		}
-		key := path
-		if runtime.GOOS == "windows" {
-			key = strings.ToLower(key)
+		jobs.mu.Lock()
+		defer jobs.mu.Unlock()
+		if jobs.clone.State == "running" {
+			fail(w, 409, "Wait for the clone to finish.")
+			return
 		}
+		key := pathKey(path)
 		var id int64
 		err = db.QueryRowContext(r.Context(), "INSERT INTO workspaces(path,agent,path_key) VALUES(?,?,?) ON CONFLICT(path_key) DO NOTHING RETURNING id", path, input.Agent, key).Scan(&id)
 		if err == sql.ErrNoRows {
@@ -157,7 +165,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
 		jobs.mu.Lock()
 		defer jobs.mu.Unlock()
-		if jobs.run != nil {
+		if jobs.run != nil || jobs.clone.State == "running" {
 			fail(w, 409, "Wait for the running task before removing workspaces.")
 			return
 		}

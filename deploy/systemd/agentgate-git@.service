@@ -1,0 +1,24 @@
+[Unit]
+Description=AgentGate Git clone
+
+[Service]
+User=agworker
+Group=agworker
+WorkingDirectory=/srv/agentgate/projects
+EnvironmentFile=-/etc/agentgate/git.env
+ExecStart=/opt/agentgate/agentgate -git-worker -root /srv/agentgate/projects $GIT_FLAGS
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+UMask=0027
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=yes
+NoNewPrivileges=true
+InaccessiblePaths=/var/lib/agentgate /var/lib/agworker
+ReadWritePaths=/srv/agentgate/projects
+TasksMax=48
+MemoryMax=1G
+RuntimeMaxSec=930
+CPUQuota=70%
+KillMode=control-group

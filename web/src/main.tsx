@@ -30,6 +30,7 @@ import {
 import { Users, Credentials } from "./access";
 import { AgentAccount, Chat } from "./chat";
 import "./remote.css";
+import { CloneRepository } from "./clone";
 type Agent = { id: string; name: string; available: boolean };
 type Health = { platform: string; arch: string };
 type Catalog = { agents: Agent[]; workspaces: Workspace[]; health: Health };
@@ -350,14 +351,17 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                   </a>
                 ) : (
                   owner && (
-                    <button
-                      className="primary"
-                      disabled={!data || busy || !!error}
-                      onClick={() => setAction({ kind: "add" })}
-                    >
-                      <Plus />
-                      Add workspace
-                    </button>
+                    <div className="workspace-actions">
+                      <button
+                        className="primary"
+                        disabled={!data || busy || !!error}
+                        onClick={() => setAction({ kind: "add" })}
+                      >
+                        <Plus />
+                        Add workspace
+                      </button>
+                      <CloneRepository refresh={refresh} />
+                    </div>
                   )
                 )}
               </div>
