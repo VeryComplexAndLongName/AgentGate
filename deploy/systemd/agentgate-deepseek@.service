@@ -1,0 +1,26 @@
+[Unit]
+Description=AgentGate DeepSeek ACP worker
+
+[Service]
+User=agworker
+Group=agworker
+StateDirectory=agentgate-deepseek
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/agentgate-deepseek
+Environment=SHELL=/bin/bash HOME=/var/lib/agentgate-deepseek PATH=/opt/agentgate/node/bin:/opt/agentgate/go/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/bash /opt/agentgate/deepseek-worker.sh
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+UMask=0027
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=yes
+NoNewPrivileges=true
+InaccessiblePaths=/var/lib/agentgate /var/lib/agworker -/etc/agentgate
+ReadWritePaths=/srv/agentgate/projects
+TasksMax=192
+MemoryMax=1536M
+CPUQuota=75%
+KillMode=control-group
+TimeoutStopSec=10s

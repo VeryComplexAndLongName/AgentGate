@@ -12,8 +12,15 @@ import {
 import { request, send, message } from "./api";
 import "./settings.css";
 
+export type DeepStatus = {
+  enabled: boolean;
+  saved: boolean;
+  updated: number;
+  unavailable: boolean;
+};
 type Account = {
-  provider: "github" | "gitea";
+  enabled?: boolean;
+  provider: "github" | "gitea" | "deepseek";
   origin: string;
   username: string;
   saved: boolean;
@@ -22,7 +29,12 @@ type Account = {
   updated: number;
 };
 const endpoint = "settings/git";
-const title = (a: Account) => (a.provider === "github" ? "GitHub" : "Gitea");
+const title = (a: Account) =>
+  a.provider === "deepseek"
+    ? "DeepSeek"
+    : a.provider === "github"
+      ? "GitHub"
+      : "Gitea";
 export function useGitAccount(url: string) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   useEffect(() => {
@@ -77,7 +89,8 @@ function Editor({
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const provider = title(account);
+  const provider = title(account),
+    deep = account.provider === "deepseek";
   const caption = {
     edit: account.saved ? "Replace token" : "Save credentials",
     copy: "Copy token",
@@ -91,7 +104,7 @@ function Editor({
     if (busy) return;
     const form = e.currentTarget,
       fields = new FormData(form),
-      path = endpoint + "/" + account.provider;
+      path = deep ? "settings/deepseek" : endpoint + "/" + account.provider;
     setBusy(true);
     setError("");
     try {
@@ -102,10 +115,15 @@ function Editor({
           );
         const password = fields.get("password");
         form.reset();
-        const result = await send<{ token: string }>(path + "/copy", {
-          origin: account.origin,
-          password,
-        });
+        const result = await send<{ token: string }>(
+          path + "/copy",
+          deep
+            ? { password }
+            : {
+                origin: account.origin,
+                password,
+              },
+        );
         try {
           await navigator.clipboard.writeText(result.token);
         } catch {
@@ -120,12 +138,14 @@ function Editor({
       } else {
         await send(
           path,
-          {
-            origin: account.origin,
-            username: fields.get("username"),
-            token: fields.get("token"),
-            automatic: account.saved ? account.automatic : true,
-          },
+          deep
+            ? { token: fields.get("token") }
+            : {
+                origin: account.origin,
+                username: fields.get("username"),
+                token: fields.get("token"),
+                automatic: account.saved ? account.automatic : true,
+              },
           "PUT",
         );
         form.reset();
@@ -162,23 +182,29 @@ function Editor({
         <code>{account.origin}</code>
         {action === "edit" ? (
           <>
+            {!deep && (
+              <label>
+                Git username
+                <input
+                  name="username"
+                  required={account.provider === "gitea"}
+                  defaultValue={account.username}
+                  placeholder={
+                    account.provider === "github"
+                      ? "Optional for GitHub"
+                      : "Required for Gitea"
+                  }
+                  maxLength={120}
+                  autoComplete="off"
+                />
+              </label>
+            )}
             <label>
-              Git username
-              <input
-                name="username"
-                required={account.provider === "gitea"}
-                defaultValue={account.username}
-                placeholder={
-                  account.provider === "github"
-                    ? "Optional for GitHub"
-                    : "Required for Gitea"
-                }
-                maxLength={120}
-                autoComplete="off"
-              />
-            </label>
-            <label>
-              {account.saved ? "New access token" : "Access token"}
+              {deep
+                ? "DeepSeek API key"
+                : account.saved
+                  ? "New access token"
+                  : "Access token"}
               <input
                 name="token"
                 type="password"
@@ -187,10 +213,17 @@ function Editor({
                 required
               />
             </label>
-            <p>
-              Grant access only to the required repositories. Push needs write
-              access.
-            </p>
+            {deep ? (
+              <p>
+                DeepSeek bills API usage separately. The agent can read project
+                files, edit code and run commands.
+              </p>
+            ) : (
+              <p>
+                Grant access only to the required repositories. Push needs write
+                access.
+              </p>
+            )}
             {account.origin.startsWith("http://") && (
               <p className="http-warning">
                 The final connection to Gitea uses unencrypted HTTP. Use only on
@@ -254,7 +287,19 @@ export function Settings() {
   async function load() {
     setBusy(true);
     try {
-      setAccounts(await request<Account[]>(endpoint));
+      const git = await request<Account[]>(endpoint);
+      setAccounts(git);
+      const deep = await request<DeepStatus>("settings/deepseek");
+      setAccounts([
+        ...git,
+        {
+          ...deep,
+          provider: "deepseek",
+          username: "",
+          automatic: false,
+          origin: "https://api.deepseek.com",
+        },
+      ]);
       setError("");
     } catch (e) {
       setError(message(e));
@@ -284,7 +329,7 @@ export function Settings() {
   return (
     <main className="page content settings">
       <div className="row">
-        <h2>Settings / Git credentials</h2>
+        <h2>Settings / Credentials</h2>
         <button
           className="icon"
           title="Refresh settings"
@@ -296,9 +341,8 @@ export function Settings() {
         </button>
       </div>
       <p className="note">
-        Save one account per service. AgentGate encrypts tokens on the server
-        and uses them for clone, pull and push. A one-time token overrides the
-        saved account.
+        AgentGate encrypts credentials on the server. Git credentials apply to
+        clone, pull and push. A one-time token overrides the saved account.
       </p>
       {error && <p role="alert">{error}</p>}
       {notice && (
@@ -366,6 +410,13 @@ export function Settings() {
                 )}
               </div>
             </div>
+            {a.provider === "deepseek" && (
+              <p className="note">
+                {a.enabled
+                  ? "For chat and coding. DeepSeek API charges apply."
+                  : "DeepSeek worker is not configured on this server."}
+              </p>
+            )}
             {a.unavailable ? (
               <p role="alert">
                 Origin or encryption key changed. Replace or delete this
@@ -379,16 +430,18 @@ export function Settings() {
                     Updated {new Date(a.updated * 1000).toLocaleString()}
                   </small>
                 </span>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={a.automatic}
-                    disabled={busy}
-                    aria-label={"Automatically use " + name + " credentials"}
-                    onChange={() => toggle(a)}
-                  />
-                  Use automatically
-                </label>
+                {a.provider !== "deepseek" && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={a.automatic}
+                      disabled={busy}
+                      aria-label={"Automatically use " + name + " credentials"}
+                      onChange={() => toggle(a)}
+                    />
+                    Use automatically
+                  </label>
+                )}
               </div>
             ) : (
               a.origin && <p className="note">No token saved</p>

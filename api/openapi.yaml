@@ -469,6 +469,85 @@ paths:
                   diff: { type: string }
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /settings/deepseek:
+    get:
+      operationId: readDeepSeekStatus
+      description: Owner only. Shows key metadata and whether the worker socket is installed. No provider request.
+      responses:
+        "200":
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, saved, unavailable, updated]
+                properties:
+                  enabled: { type: boolean }
+                  saved: { type: boolean }
+                  unavailable: { type: boolean }
+                  updated:
+                    {
+                      type: integer,
+                      format: int64,
+                      description: Unix seconds or zero,
+                    }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: saveDeepSeekKey
+      description: Owner only. Save or replace the encrypted DeepSeek API key for subsequent turns.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token:
+                  {
+                    type: string,
+                    writeOnly: true,
+                    minLength: 1,
+                    maxLength: 1024,
+                  }
+      responses:
+        "204": { description: Key saved }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteDeepSeekKey
+      description: Owner only. Remove the saved key for subsequent turns. Does not revoke it at DeepSeek.
+      security: [{ session: [], writeHeader: [] }]
+      responses:
+        "204": { description: Key cleared }
+        default: { $ref: "#/components/responses/Error" }
+  /settings/deepseek/copy:
+    post:
+      operationId: copyDeepSeekKey
+      description: Owner only. Password required for each copy. Failed attempts are rate limited.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password: { type: string, writeOnly: true }
+      responses:
+        "200":
+          description: Sensitive clipboard value. Do not cache.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string, readOnly: true }
+        default: { $ref: "#/components/responses/Error" }
   /settings/git:
     get:
       operationId: gitAccounts
@@ -963,12 +1042,14 @@ components:
       }
     Message:
       {
+        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort.",
         "type": "object",
         "properties":
           {
             "message": { "type": "string" },
             "model": { "type": "string" },
             "effort": { "type": "string" },
+            "provider": { "type": "string", "enum": ["codex", "deepseek"] },
           },
         "required": ["message"],
       }
@@ -982,12 +1063,22 @@ components:
             "workspace": { "type": "integer", "minimum": 1 },
             "model": { "type": "string" },
             "effort": { "type": "string" },
+            "provider": { "type": "string", "enum": ["codex", "deepseek"] },
             "status":
               { "enum": ["running", "completed", "interrupted", "failed"] },
             "updated": { "type": "integer", "minimum": 1 },
           },
         "required":
-          ["id", "title", "workspace", "model", "effort", "status", "updated"],
+          [
+            "id",
+            "title",
+            "workspace",
+            "provider",
+            "model",
+            "effort",
+            "status",
+            "updated",
+          ],
       }
     Provider:
       {

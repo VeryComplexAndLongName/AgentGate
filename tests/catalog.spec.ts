@@ -201,6 +201,14 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("button", { name: "Add workspace" }).click();
   await modal.locator("input").fill(process.cwd() + "/web");
   await modal.getByRole("button", { name: "Add workspace" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  const ds = page.getByRole("region", { name: "DeepSeek" });
+  await ds.getByRole("button", { name: "Add DeepSeek credentials" }).click();
+  await modal.getByLabel("DeepSeek API key").fill("fake-key-for-browser-test");
+  await modal.getByRole("button", { name: "Save credentials" }).click();
+  await expect(ds.getByText("DeepSeek token", { exact: true })).toBeVisible();
+  await expect(ds).not.toContainText("fake-key-for-browser-test");
+  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
   let connected = false;
   await page.route("**/api/v1/codex/login", (route) => {
     connected = true;
@@ -233,11 +241,21 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
           },
         }),
   );
+  let deepStarted = false;
   let started = false,
     approved = false;
   await page.route("**/api/v1/chats", async (route) => {
     if (route.request().method() === "POST") {
       const data = route.request().postDataJSON();
+      if (data.provider === "deepseek") {
+        expect(data).toMatchObject({
+          model: "deepseek-v4-pro",
+          effort: "high",
+          message: "Check build",
+        });
+        deepStarted = true;
+        return route.fulfill({ status: 202, json: { id: 6 } });
+      }
       expect(data).toMatchObject({
         model: "test",
         effort: "high",
@@ -247,18 +265,30 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
       return route.fulfill({ status: 202, json: { id: 5 } });
     }
     return route.fulfill({
-      json: started
+      json: deepStarted
         ? [
             {
-              id: 5,
+              id: 6,
               workspace: 2,
-              title: "Run tests",
-              status: approved ? "completed" : "running",
-              model: "test",
+              title: "Check build",
+              provider: "deepseek",
+              model: "deepseek-v4-pro",
               effort: "high",
+              status: "completed",
             },
           ]
-        : [],
+        : started
+          ? [
+              {
+                id: 5,
+                workspace: 2,
+                title: "Run tests",
+                status: approved ? "completed" : "running",
+                model: "test",
+                effort: "high",
+              },
+            ]
+          : [],
     });
   });
   await page.route("**/api/v1/chats/5/events?*", (route) => {
@@ -324,6 +354,42 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     await page.evaluate(() => document.body.scrollWidth),
   ).toBeLessThanOrEqual(360);
   await page.screenshot({ path: test.info().outputPath("mobile.png") });
+  await page.route("**/api/v1/chats/6/events**", (route) =>
+    route.fulfill({
+      json: {
+        status: "completed",
+        pending: null,
+        events: [
+          { kind: "assistant", body: "Build checked", id: 1, created: 1 },
+        ],
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "New chat" }).click();
+  const agent = page.getByLabel("Coding agent");
+  await agent.selectOption("deepseek");
+  await expect(page.getByText("DeepSeek worker unavailable.")).toBeVisible();
+  await page.route("**/api/v1/settings/deepseek", (route) =>
+    route.fulfill({
+      json: { saved: true, updated: 1, enabled: true, unavailable: false },
+    }),
+  );
+  await agent.selectOption("codex");
+  await agent.selectOption("deepseek");
+  await page.getByRole("button", { name: /^Model - DeepSeek/ }).click();
+  await page
+    .getByRole("button", { name: "DeepSeek V4 Pro", exact: true })
+    .click();
+  await input.fill("Check build");
+  await input.press("Enter");
+  await expect(page.getByText("Build checked")).toBeVisible();
+  await expect(agent).toBeDisabled();
+  await expect(agent).toHaveValue("deepseek");
+  await expect(page.locator("article strong")).toHaveText("DeepSeek");
+  expect(
+    await page.evaluate(() => document.body.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: test.info().outputPath("deepseek.png") });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Use light theme" }).click();
   await page.screenshot({ path: test.info().outputPath("desktop.png") });

@@ -44,7 +44,24 @@ For the supplied unit use the following drop-in. Preserve custom ExecStart flags
 [Service]
 LoadCredential=git.key:/etc/agentgate/git.key
 ExecStart=
-ExecStart=/opt/agentgate/agentgate -data /var/lib/agentgate -root /srv/agentgate/projects -codex-socket /run/agentgate-codex.sock -git-socket /run/agentgate-git.sock $GIT_FLAGS -git-key %d/git.key
+ExecStart=/opt/agentgate/agentgate -data /var/lib/agentgate -root /srv/agentgate/projects -codex-socket /run/agentgate-codex.sock -git-socket /run/agentgate-git.sock $GIT_FLAGS -git-key /run/credentials/agentgate.service/git.key
 ```
 
 Reload systemd and restart the idle service. Without `-git-key`, the server creates `git-credentials.key` inside the private data directory on first save. In that case back up the key separately and restrict access to the directory. To migrate existing credentials, use that same key as the systemd credential. A missing or incorrect key prevents decryption. Restore the original key or delete the affected entries, provision a new key and save fresh tokens.
+
+## DeepSeek coding worker
+
+This optional worker uses the official [DeepSeek Harness CLI](https://github.com/deepseek-ai/deepseek-harness) over ACP. It shares registered Codex project folders. Budget at least 2 GiB for the CLI and package cache, plus space for repositories, build tools and session history. With Node 24.21.0 on PATH, install from a trusted checkout as administrator:
+
+```sh
+install -d /opt/agentgate/deepseek
+npm install --prefix /opt/agentgate/deepseek --save-exact --no-audit --ignore-scripts @deepseek-ai/dsh@0.2.2-rc.5
+install -m 0644 deploy/deepseek-worker.sh /opt/agentgate/
+install -m 0644 deploy/systemd/agentgate-deepseek* /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now agentgate-deepseek.socket
+```
+
+Keep the installation root-owned. Retain the generated package lock and cache. Use the private web key configured above. Append `-deepseek-socket /run/agentgate-deepseek.sock` to the web ExecStart in that drop-in, reload systemd and restart the idle web service. Do not put an API key in the unit. Open **Settings / Credentials**, add a DeepSeek API key and choose DeepSeek in a new chat. The saved status only indicates local configuration. Sending a prompt incurs [provider charges](https://api-docs.deepseek.com/quick_start/pricing/).
+
+This version supports the pinned profile's V4.1 Flash and V4 Pro routes. The harness resumes the server session in the same project on each follow-up. Stop interrupts the connection. Review changes in Git before continuing. Pin and test CLI upgrades against a disposable account and isolated endpoint first.
