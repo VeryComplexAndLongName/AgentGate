@@ -1,0 +1,34 @@
+name: Quality
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+concurrency:
+  group: agentgate-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  quality:
+    name: Verify AgentGate
+    runs-on: hppmcp-pr
+    timeout-minutes: 25
+    container:
+      image: localhost/agentgate-ci:pw-1.66.0-py1
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify cached tools, build and test
+        shell: bash
+        run: |
+          source scripts/ci-tools.sh
+          npm ci --no-audit
+          test -z "$(gofmt -l cmd internal web/embed.go)"
+          go mod download
+          go mod verify
+          npm run check
+          chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
+          runuser -u pwuser -- env PATH="$PATH" npm run test:ui
