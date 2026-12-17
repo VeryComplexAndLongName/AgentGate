@@ -35,7 +35,7 @@ func (s *chats) cloneRoutes(m *http.ServeMux) {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.clone.State == "running" || s.run != nil {
+		if s.gitBusy || s.clone.State == "running" || s.run != nil {
 			fail(w, 409, "Wait for the current clone or coding task to finish.")
 			return
 		}
@@ -78,4 +78,30 @@ func (s *chats) finishClone(in repository.Request, dest string) {
 		return
 	}
 	s.clone = cloneStatus{State: "completed", Folder: in.Folder, Workspace: &w}
+}
+
+func (s *chats) git(w http.ResponseWriter, r *http.Request) {
+	var op repository.Operation
+	if !decode(w, r, &op) {
+		return
+	}
+	s.mu.Lock()
+	if s.gitBusy || s.clone.State == "running" || s.run != nil {
+		s.mu.Unlock()
+		fail(w, 409, "Wait for the current coding, clone or Git operation to finish.")
+		return
+	}
+	s.gitBusy = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.gitBusy = false; s.mu.Unlock() }()
+	if s.db.QueryRow("SELECT path FROM workspaces WHERE id=?", r.PathValue("id")).Scan(&op.Directory) != nil || !s.valid(op.Directory) {
+		fail(w, 404, "Choose a registered folder under the project root.")
+		return
+	}
+	result := s.cfg.Git.Run(op)
+	if result.Error != "" {
+		fail(w, 409, result.Error)
+		return
+	}
+	respond(w, 200, result)
 }

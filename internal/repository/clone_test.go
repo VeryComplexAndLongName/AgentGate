@@ -96,4 +96,117 @@ func TestCloneOverSmartHTTP(t *testing.T) {
 	if err != nil || !strings.Contains(string(config), req.Source+".git") || strings.Contains(string(config), "Authorization") || strings.Contains(string(config), req.Token) {
 		t.Fatal("unexpected saved remote")
 	}
+
+	run("-C", dir, "config", "http.receivepack", "true")
+	run("-C", dir, "config", "receive.denyCurrentBranch", "updateInstead")
+	checkout := filepath.Join(c.Root, "demo")
+	op := Operation{Directory: checkout, Action: "status"}
+	status := c.Run(op)
+	if status.Error != "" || len(status.Files) != 0 || len(status.Remotes) != 1 || !status.Remotes[0].Known {
+		t.Fatalf("status: %+v", status)
+	}
+	op.Head = status.Head
+	op.Branch = status.Branch
+	op.Action = "branch"
+	op.Name = "feature/one"
+	branch := c.Run(op)
+	if branch.Error != "" || branch.Branch != op.Name {
+		t.Fatalf("branch: %+v", branch)
+	}
+	if c.Run(op).Error == "" {
+		t.Fatal("accepted stale branch")
+	}
+	op.Branch = branch.Branch
+	op.Action = "addRemote"
+	op.Remote = "another"
+	op.URL = server.URL + "/org/demo.git"
+	if v := c.Run(op); v.Error != "" || len(v.Remotes) != 2 {
+		t.Fatalf("remote: %+v", v)
+	}
+	for _, path := range []string{"selected file", "unrelated"} {
+		if err := os.WriteFile(filepath.Join(checkout, path), []byte("body"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("-C", checkout, "add", "unrelated")
+	op.Action = "diff"
+	op.Paths = []string{"selected file"}
+	if v := c.Run(op); !strings.Contains(v.Diff, "+body") {
+		t.Fatalf("diff: %+v", v)
+	}
+	op.Action = "commit"
+	op.Message = "Selected"
+	op.Name = "Test"
+	op.Email = "test@example.test"
+	selected := c.Run(op)
+	if selected.Error != "" || selected.Head == op.Head || len(selected.Files) != 1 {
+		t.Fatalf("commit: %+v", selected)
+	}
+	if run("-C", checkout, "diff", "--cached", "--name-only") != "unrelated" {
+		t.Fatal("index changed")
+	}
+	if run("-C", checkout, "show", "--format=", "--name-only", "HEAD") != "selected file" {
+		t.Fatal("wrong commit")
+	}
+	op.Action = "push"
+	op.Remote = "origin"
+	op.Username = req.Username
+	op.Token = req.Token
+	op.Head = selected.Head
+	if c.Run(op).Error == "" {
+		t.Fatal("missing confirmation")
+	}
+	op.Confirm = true
+	if v := c.Run(op); v.Error != "" || run("-C", dir, "rev-parse", "refs/heads/feature/one") != selected.Head {
+		t.Fatalf("push: %+v", v)
+	}
+	op.Action = "pull"
+	if c.Run(op).Error == "" {
+		t.Fatal("dirty pull accepted")
+	}
+	run("-C", checkout, "restore", "--staged", "unrelated")
+	if err := os.Remove(filepath.Join(checkout, "unrelated")); err != nil {
+		t.Fatal(err)
+	}
+	run("-C", dir, "switch", "feature/one")
+	remoteChange := func(text string) {
+		if err := os.WriteFile(filepath.Join(dir, "example.txt"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		run("-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-am", text)
+	}
+	remoteChange("advanced")
+	pulled := c.Run(op)
+	if pulled.Error != "" || pulled.Head != run("-C", dir, "rev-parse", "HEAD") {
+		t.Fatalf("pull: %+v", pulled)
+	}
+	remoteChange("advanced again")
+	op.Action = "commit"
+	op.Head = pulled.Head
+	op.Paths = []string{"selected file"}
+	if err := os.Remove(filepath.Join(checkout, "selected file")); err != nil {
+		t.Fatal(err)
+	}
+	deleted := c.Run(op)
+	if deleted.Error != "" {
+		t.Fatal(deleted.Error)
+	}
+	op.Head = deleted.Head
+	op.Action = "push"
+	if c.Run(op).Error == "" {
+		t.Fatal("overwrote remote changes")
+	}
+	op.Action = "pull"
+	if c.Run(op).Error == "" || run("-C", checkout, "rev-parse", "HEAD") != deleted.Head {
+		t.Fatal("merged divergent history")
+	}
+	op.Action = "switch"
+	op.Name = status.Branch
+	if v := c.Run(op); v.Error != "" || v.Branch != op.Name {
+		t.Fatalf("switch: %+v", v)
+	}
+	run("-C", checkout, "config", "url.https://untrusted.invalid/.insteadOf", server.URL)
+	if c.Run(op).Error == "" {
+		t.Fatal("unsafe config allowed")
+	}
 }

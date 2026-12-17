@@ -1,4 +1,4 @@
-// Package repository handles an allowlisted Git clone. It never runs project scripts.
+// Package repository handles Git operations on trusted server checkouts.
 package repository
 
 import (
@@ -112,11 +112,18 @@ func (cfg Config) Clone(r Request) error {
 	return nil
 }
 func (cfg Config) Serve(in io.Reader, out io.Writer) error {
-	var r Request
+	var r struct {
+		Request
+		Operation *Operation `json:"operation,omitempty"`
+	}
 	msg := "Invalid worker request."
-	if json.NewDecoder(io.LimitReader(in, 16384)).Decode(&r) == nil {
+	if json.NewDecoder(io.LimitReader(in, 256<<10)).Decode(&r) == nil {
 		cfg.Socket = ""
-		if err := cfg.Clone(r); err != nil {
+		if r.Operation != nil {
+			r.Operation.Directory = r.Folder
+			return json.NewEncoder(out).Encode(cfg.Run(*r.Operation))
+		}
+		if err := cfg.Clone(r.Request); err != nil {
 			msg = err.Error()
 		} else {
 			msg = ""
@@ -141,6 +148,24 @@ func (cfg Config) local(r Request) error {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
+	args, env, relay := cfg.transport(r)
+	cmd := exec.CommandContext(ctx, "git", append(args, "clone", "--quiet", "--no-local", "--no-recurse-submodules", "--template=", "--", r.Source, dest)...)
+	cmd.Dir = cfg.Root
+	cmd.Env = env
+	cmd.WaitDelay = 2 * time.Second
+	if e := cmd.Run(); e != nil {
+		if ctx.Err() != nil {
+			return errors.New("Clone timed out. Check connectivity and repository size.")
+		}
+		if relay {
+			return errors.New("Gitea clone failed. Check the laptop relay, LAN connection, repository and read token.")
+		}
+		return errors.New("Clone failed. Check the repository URL, read token, server connectivity and disk space.")
+	}
+	keep = true
+	return nil
+}
+func (cfg Config) transport(r Request) ([]string, []string, bool) {
 	args := []string{"-c", "credential.helper=", "-c", "http.followRedirects=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.http.allow=always", "-c", "fetch.fsckObjects=true"}
 	env := []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1"}
 	if root := os.Getenv("SystemRoot"); root != "" {
@@ -159,19 +184,6 @@ func (cfg Config) local(r Request) error {
 		header := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+r.Token))
 		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0="+header)
 	}
-	cmd := exec.CommandContext(ctx, "git", append(args, "clone", "--quiet", "--no-local", "--no-recurse-submodules", "--template=", "--", r.Source, dest)...)
-	cmd.Dir = cfg.Root
-	cmd.Env = env
-	cmd.WaitDelay = 2 * time.Second
-	if e := cmd.Run(); e != nil {
-		if ctx.Err() != nil {
-			return errors.New("Clone timed out. Check connectivity and repository size.")
-		}
-		if relay {
-			return errors.New("Gitea clone failed. Check the laptop relay, LAN connection, repository and read token.")
-		}
-		return errors.New("Clone failed. Check the repository URL, read token, server connectivity and disk space.")
-	}
-	keep = true
-	return nil
+
+	return args, env, relay
 }

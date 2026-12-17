@@ -29,6 +29,10 @@ Open [the workbench](http://127.0.0.1:8787). Without `-root` coding is disabled.
 4. Open **Chat** for the project. Choose a model and effort. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. Only one turn runs at a time.
 5. You can close the laptop. Select the conversation on return to see the result or a pending request. A server restart interrupts work. Check files before continuing. Forgetting a workspace deletes its AgentGate chats and leaves project files and the CLI's own history intact.
 
+## Git from the browser
+
+Choose **Git** beside a workspace or in the chat header after the agent stops. Inspect file diffs, choose whole files and enter the author name, email and commit message. **Branches** creates or switches local branches. **Sync** lets you select or add a remote and pull or push the current branch. Confirm the destination before sending any commits. See [Git access and limitations](docs/git.md).
+
 ## Development
 
 - [Design and milestones](docs/architecture.md)

@@ -1,0 +1,22 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Owner-controlled repository cloning
+The service SHALL accept GitHub and configured Gitea repositories from the owner only and clone into a new directory under the project root.
+
+#### Scenario: Successful clone
+- **WHEN** Git finishes cloning a valid repository
+- **THEN** the new folder appears as a Codex workspace and the owner can start chat
+
+#### Scenario: Refused input
+- **WHEN** a viewer requests a clone or an owner supplies an untrusted source, unsafe name or occupied path
+- **THEN** the service rejects the operation without altering existing content
+
+#### Scenario: Private repository
+- **WHEN** a temporary access token is supplied
+- **THEN** it is absent from stored remotes, API results and process arguments
+
+#### Scenario: LAN source
+- **WHEN** Gitea is reachable through the optional laptop relay
+- **THEN** only Git smart HTTP read operations and explicitly enabled authenticated push operations for the configured host pass through it
