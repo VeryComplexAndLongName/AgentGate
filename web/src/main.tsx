@@ -410,7 +410,14 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
               <p role="status">Reading catalog...</p>
             ) : agentsView ? (
               <>
-                {owner && <AgentAccount />}
+                {owner && (
+                  <>
+                    <AgentAccount />
+                    <a className="link" href="#settings">
+                      <Gear /> DeepSeek API key
+                    </a>
+                  </>
+                )}
                 <ul>
                   {data.agents.map((a) => (
                     <li key={a.id}>

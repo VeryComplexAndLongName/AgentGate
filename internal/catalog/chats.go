@@ -13,12 +13,13 @@ import (
 	"time"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 )
 
 type Config struct {
-	Git                        repository.Config
-	Data, Root, Socket, GitKey string
+	Git                                    repository.Config
+	Data, Root, Socket, DeepSocket, GitKey string
 }
 type active struct {
 	id        int64
@@ -170,6 +171,7 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 }
 
 type chat struct {
+	Provider  string `json:"provider"`
 	ID        int64  `json:"id"`
 	Workspace int64  `json:"workspace"`
 	Title     string `json:"title"`
@@ -180,7 +182,7 @@ type chat struct {
 }
 
 func (s *chats) list(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query("SELECT id,workspace,title,status,model,effort,updated FROM chats ORDER BY updated DESC,id DESC")
+	rows, err := s.db.Query("SELECT id,workspace,title,status,model,effort,updated, CASE WHEN EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) THEN 'deepseek' ELSE 'codex' END FROM chats ORDER BY updated DESC,id DESC")
 	if err != nil {
 		dbError(w)
 		return
@@ -189,7 +191,7 @@ func (s *chats) list(w http.ResponseWriter, r *http.Request) {
 	list := []chat{}
 	for rows.Next() {
 		var c chat
-		if rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.Status, &c.Model, &c.Effort, &c.Updated) != nil {
+		if rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.Status, &c.Model, &c.Effort, &c.Updated, &c.Provider) != nil {
 			dbError(w)
 			return
 		}
@@ -209,8 +211,8 @@ func cut(s string, n int) string {
 }
 func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Workspace              int64
-		Message, Model, Effort string
+		Workspace                        int64
+		Message, Model, Effort, Provider string
 	}
 	if !decode(w, r, &in) {
 		return
@@ -228,26 +230,56 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "A task, clone or sign-in is already active.")
 		return
 	}
+	var id int64
+	var remote, folder, key string
+	if r.PathValue("id") != "" {
+		var deep bool
+		if s.db.QueryRow("SELECT id,workspace,remote,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) FROM chats WHERE id=?", r.PathValue("id")).Scan(&id, &in.Workspace, &remote, &deep) != nil {
+			fail(w, 404, "Conversation not found.")
+			return
+		}
+		expected := "codex"
+		if deep {
+			expected = "deepseek"
+		}
+		if in.Provider != "" && in.Provider != expected {
+			fail(w, 409, "Start a new chat to switch agents.")
+			return
+		}
+		in.Provider = expected
+	}
+	switch in.Provider {
+	case "", "codex":
+	case "deepseek":
+		if s.cfg.DeepSocket == "" || !deepseek.Valid(in.Model, in.Effort) {
+			fail(w, 400, "Check the DeepSeek worker, model and reasoning effort.")
+			return
+		}
+		var e error
+		key, _, e = s.accounts.deepKey()
+		if e != nil || key == "" {
+			fail(w, 409, deepKeyError)
+			return
+		}
+	default:
+		fail(w, 400, "Unknown coding agent.")
+		return
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		dbError(w)
 		return
 	}
 	defer tx.Rollback()
-	var id int64
-	var remote, folder string
-	if r.PathValue("id") != "" {
-		if tx.QueryRow("SELECT id,workspace,remote FROM chats WHERE id=?", r.PathValue("id")).Scan(&id, &in.Workspace, &remote) != nil {
-			fail(w, 404, "Conversation not found.")
-			return
-		}
-	}
 	if tx.QueryRow("SELECT path FROM workspaces WHERE id=? AND agent='codex'", in.Workspace).Scan(&folder) != nil || !s.valid(folder) {
-		fail(w, 400, "Select a registered Codex folder under the configured root.")
+		fail(w, 400, "Select a registered coding folder under the configured root.")
 		return
 	}
 	if id == 0 {
 		err = tx.QueryRow("INSERT INTO chats(workspace,title,status,model,effort,updated) VALUES(?,?,'running',?,?,unixepoch()) RETURNING id", in.Workspace, cut(in.Message, 80), in.Model, in.Effort).Scan(&id)
+		if err == nil && key != "" {
+			_, err = tx.Exec("INSERT INTO deepseek_chats(chat) VALUES(?)", id)
+		}
 	} else {
 		_, err = tx.Exec("UPDATE chats SET status='running',model=?,effort=?,updated=unixepoch() WHERE id=?", in.Model, in.Effort, id)
 	}
@@ -273,18 +305,22 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 			return err
 		},
 	}
-	go s.execute(ctx, run, req)
+	go s.execute(ctx, run, req, key)
 	respond(w, 202, codex.Object{"id": id})
 }
-func (s *chats) execute(ctx context.Context, run *active, req codex.Request) {
+func (s *chats) execute(ctx context.Context, run *active, req codex.Request, key string) {
 	defer run.cancel()
-	client, err := codex.Connect(s.cfg.Socket)
-	if err == nil {
-		defer client.Close()
-		if s.valid(req.Folder) {
+	var err error
+	if !s.valid(req.Folder) {
+		err = errors.New("Workspace changed before start")
+	} else if key != "" {
+		err = deepseek.Run(ctx, s.cfg.DeepSocket, key, req, run.decisions)
+	} else {
+		var client *codex.Client
+		client, err = codex.Connect(s.cfg.Socket)
+		if err == nil {
+			defer client.Close()
 			err = client.Run(ctx, req, run.decisions)
-		} else {
-			err = errors.New("Workspace changed before start")
 		}
 	}
 	s.mu.Lock()
