@@ -364,3 +364,14 @@ dialog {
     height: 55px;
   }
 }
+.conversation > .row {
+  flex-wrap: wrap;
+}
+.conversation > .row > select.agent-choice {
+  flex: 0 0 auto;
+  max-width: 45%;
+}
+.conversation > .row > select[aria-label="Workspace"] {
+  flex: 1;
+  min-width: 72px;
+}

@@ -1,3 +1,4 @@
+import type { DeepStatus } from "./settings";
 import { GitButton } from "./git";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -136,6 +137,7 @@ export function AgentAccount({
   );
 }
 type Thread = {
+  provider?: "codex" | "deepseek";
   id: number;
   workspace: number;
   title: string;
@@ -163,7 +165,7 @@ function append(previous: Entry[], next: Entry[]) {
   }
   return result;
 }
-function Transcript({ entries }: { entries: Entry[] }) {
+function Transcript({ entries, agent }: { entries: Entry[]; agent: string }) {
   const view = useRef<HTMLDivElement>(null),
     follow = useRef(true);
   useEffect(() => {
@@ -183,7 +185,7 @@ function Transcript({ entries }: { entries: Entry[] }) {
         ["assistant", "user", "delta"].includes(e.kind) ? (
           <article className={e.kind === "user" ? "mine" : ""} key={e.id}>
             <div className="row">
-              <strong>{e.kind === "user" ? "You" : "Codex"}</strong>
+              <strong>{e.kind === "user" ? "You" : agent}</strong>
               <time>{new Date(e.created * 1000).toLocaleTimeString()}</time>
               <button
                 title="Copy message"
@@ -404,7 +406,10 @@ export function Chat({
           >
             <b>{t.title}</b>
             <small>
-              {label(workspaces.find((w) => w.id === t.workspace)?.path || "")}{" "}
+              {t.provider === "deepseek" ? "DeepSeek / " : ""}
+              {label(
+                workspaces.find((w) => w.id === t.workspace)?.path || "",
+              )}{" "}
               /{" "}
               {observed?.id === t.id && id === t.id
                 ? observed.status
@@ -415,7 +420,7 @@ export function Chat({
       </aside>
       {!workspaces.length ? (
         <a href="#workspaces" className="link">
-          Add a Codex workspace first
+          Add a coding workspace first
         </a>
       ) : id && !active ? (
         <p>Looking up conversation...</p>
@@ -441,16 +446,28 @@ export function Chat({
     </main>
   );
 }
+const deepModels: Model[] = [
+  ["deepseek-flash", "DeepSeek V4.1 Flash"],
+  ["deepseek-v4-pro", "DeepSeek V4 Pro"],
+].map(([model, displayName], i) => ({
+  model,
+  displayName,
+  isDefault: i === 0,
+  defaultReasoningEffort: "high",
+  supportedReasoningEfforts: ["off", "low", "high", "max"].map(
+    (reasoningEffort) => ({ reasoningEffort }),
+  ),
+}));
 function Conversation({
-  checking,
+  checking: codexChecking,
   connect,
   retryConnection,
   onStatus,
   thread,
   workspace,
   workspaces,
-  models,
-  connectionError,
+  models: codexModels,
+  connectionError: codexError,
 }: {
   thread?: Thread;
   onStatus: (value: { id: number; status: string }) => void;
@@ -462,6 +479,47 @@ function Conversation({
   connect: () => void;
   retryConnection: () => void;
 }) {
+  const [agent, setAgent] = useState(thread?.provider || "codex");
+  const deep = agent === "deepseek",
+    agentName = deep ? "DeepSeek" : "Codex";
+  const [state, setState] = useState<DeepStatus>();
+  const [deepError, setDeepError] = useState("");
+  useEffect(() => {
+    if (!deep) return;
+    let disposed = false;
+    function load() {
+      request<DeepStatus>("settings/deepseek")
+        .then((value) => {
+          if (!disposed) {
+            setState(value);
+            setDeepError("");
+          }
+        })
+        .catch((e) => {
+          if (!disposed) setDeepError(message(e));
+        });
+    }
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", load);
+    };
+  }, [deep]);
+  const checking = deep ? !state && !deepError : codexChecking;
+  const connectionError = deep
+    ? deepError ||
+      (state && !state.enabled
+        ? "DeepSeek worker unavailable."
+        : state?.unavailable
+          ? "Cannot open the saved DeepSeek key."
+          : "")
+    : codexError;
+  const models = deep
+    ? state?.enabled && state.saved && !state.unavailable && !deepError
+      ? deepModels
+      : undefined
+    : codexModels;
   const [model, setModel] = useState(thread?.model || ""),
     [effort, setEffort] = useState(thread?.effort || "");
   const selected =
@@ -539,12 +597,14 @@ function Conversation({
     e.preventDefault();
     if (busy || running || checking) return;
     if (!selected) {
+      if (deep) return;
       if (connectionError) retryConnection();
       else connect();
       return;
     }
     if (!draft.trim()) return;
     void act("messages", {
+      provider: agent,
       message: draft,
       workspace,
       model: selected.model,
@@ -555,14 +615,29 @@ function Conversation({
     <section className="conversation">
       <div className="row">
         <select
+          className="agent-choice"
+          aria-label="Coding agent"
+          value={agent}
+          disabled={!!id || busy}
+          onChange={(e) => {
+            setAgent(e.target.value === "deepseek" ? "deepseek" : "codex");
+            setModel("");
+            setEffort("");
+            setError("");
+          }}
+        >
+          <option value="codex">Codex</option>
+          <option value="deepseek">DeepSeek</option>
+        </select>
+        <select
           aria-label="Workspace"
           disabled={!!id}
           value={workspace}
           onChange={(e) => (location.hash = "chat/new-" + e.target.value)}
         >
           {workspaces.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.path}
+            <option key={w.id} value={w.id} title={w.path}>
+              {label(w.path)}
             </option>
           ))}
         </select>
@@ -578,18 +653,21 @@ function Conversation({
       {!id ? (
         <div className="start">
           <Terminal />
-          <h2>What should Codex work on?</h2>
+          <h2>What should {agentName} work on?</h2>
           <p>
-            Work runs on the server. You can close this tab and return later.
+            {deep ? "DeepSeek API usage is billed separately. " : ""}Work runs
+            on the server. You can close this tab and return later.
           </p>
         </div>
       ) : (
-        <Transcript entries={entries} />
+        <Transcript entries={entries} agent={agentName} />
       )}
       {(error || retry) && <p role="alert">{error || retry}</p>}
       {pending && (
         <div className="approval" key={pending.id}>
-          <strong>Codex requests your input / {pending.kind}</strong>
+          <strong>
+            {agentName} requests your input / {pending.kind}
+          </strong>
           <pre>{pending.detail}</pre>
           {pending.kind === "question" ? (
             <form
@@ -637,7 +715,7 @@ function Conversation({
       <form className="compose" onSubmit={submit}>
         <textarea
           rows={3}
-          placeholder="Ask Codex to edit files or run tests..."
+          placeholder={"Ask " + agentName + " to edit files or run tests..."}
           aria-label="Message"
           aria-describedby="send-hint"
           value={draft}
@@ -683,7 +761,14 @@ function Conversation({
               choose={setEffort}
             />
           )}
-          {!selected && !running && (
+          {deep && !selected && !running && (
+            <a className="link" href="#settings">
+              {checking
+                ? "Checking DeepSeek..."
+                : "Set up DeepSeek in Settings"}
+            </a>
+          )}
+          {!deep && !selected && !running && (
             <button
               type="button"
               className="primary"
@@ -723,7 +808,7 @@ function Conversation({
           )}
         </div>
         <small id="send-hint">
-          {!selected && !running && !checking && !connectionError
+          {!selected && !running && !checking && !connectionError && !deep
             ? "Connect to choose a model and send your draft."
             : "Enter to send / Shift+Enter for a new line"}
         </small>

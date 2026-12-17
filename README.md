@@ -1,8 +1,8 @@
 # AgentGate Workbench
 
-Use your browser to work on repositories stored on a personal development server. Chat with Codex, select a model and reasoning effort, inspect commands and diffs, respond to approval requests and return to long tasks from another device.
+Use your browser to work on repositories stored on a personal development server. Chat with Codex or DeepSeek, select a model and reasoning effort, inspect commands and diffs, respond to approval requests and return to long tasks from another device.
 
-**Personal preview.** One owner can use Codex via ChatGPT sign-in. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
+**Personal preview.** One owner can use Codex via ChatGPT sign-in. Optional [DeepSeek setup](docs/linux.md#deepseek-coding-worker) uses a separately billed API key. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
 
 ## Build and run
 
@@ -24,9 +24,9 @@ chmod 700 "$HOME/.local/share/agentgate"
 Open [the workbench](http://127.0.0.1:8787). Without `-root` coding is disabled. The default data location is AgentGate under the OS user configuration directory. The listener accepts only the configured loopback address and port.
 
 1. Use the private setup-code file under the data directory once to create an owner. Choose a username and a password of at least 12 characters.
-2. Open **Agents** and select **Sign in with ChatGPT**. Enter the displayed code at the official OpenAI page. Your plan and limits apply. Use the same owner login on each device.
-3. In **Workspaces** select **Clone repository**. Paste a GitHub or configured Gitea URL or choose a provider and enter owner/repository. Set an optional folder name. Use **Settings / Git credentials** to save an account per provider for clone, pull and push. Alternatively, expand **Private repository** for a one-time token. The server registers the checkout for Codex. Use **Add workspace** for an existing directory. See [Git and LAN setup](docs/git.md).
-4. Open **Chat** for the project. Choose a model and effort. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. Only one turn runs at a time.
+2. For Codex, open **Agents** and select **Sign in with ChatGPT**. Enter the displayed code at the official OpenAI page. Your plan and limits apply. Use the same owner login on each device.
+3. In **Workspaces** select **Clone repository**. Paste a GitHub or configured Gitea URL or choose a provider and enter owner/repository. Set an optional folder name. Use **Settings / Credentials** to save an account per provider for clone, pull and push. Alternatively, expand **Private repository** for a one-time token. The server registers the checkout for Codex. Use **Add workspace** for an existing directory. See [Git and LAN setup](docs/git.md).
+4. Open **Chat** for the project. Choose the agent, model and effort. For DeepSeek, save your API key under **Settings / Credentials** first. Start a new conversation to switch providers. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. Only one turn runs at a time.
 5. You can close the laptop. Select the conversation on return to see the result or a pending request. A server restart interrupts work. Check files before continuing. Forgetting a workspace deletes its AgentGate chats and leaves project files and the CLI's own history intact.
 
 ## Git from the browser
