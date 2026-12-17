@@ -37,6 +37,10 @@ func Open(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -51,8 +55,26 @@ func fail(w http.ResponseWriter, code int, msg string) {
 }
 func dbError(w http.ResponseWriter) { fail(w, 500, "Could not access the workspace database.") }
 
-func Handler(db *sql.DB, assets fs.FS, addr string) http.Handler {
+func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, error) {
+	if cfg.Root != "" {
+		p, err := filepath.Abs(cfg.Root)
+		if err != nil {
+			return nil, err
+		}
+		p, err = filepath.EvalSymlinks(p)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Root = p
+	}
+	auth := &access{db: db, setupFile: setupPath(cfg.Data)}
+	if err := auth.prepare(); err != nil {
+		return nil, err
+	}
+	jobs := &chats{db: db, cfg: cfg}
 	mux := http.NewServeMux()
+	auth.routes(mux)
+	jobs.routes(mux)
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
 			dbError(w)
@@ -64,7 +86,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string) http.Handler {
 		agents := []agent{{ID: "codex", Name: "OpenAI Codex"}, {ID: "claude", Name: "Claude Code"}}
 		for i, a := range agents {
 			_, err := exec.LookPath(a.ID)
-			agents[i].Available = err == nil
+			agents[i].Available = err == nil || (a.ID == "codex" && cfg.Socket != "")
 		}
 		respond(w, 200, agents)
 	})
@@ -112,6 +134,10 @@ func Handler(db *sql.DB, assets fs.FS, addr string) http.Handler {
 			fail(w, 400, "Select an existing directory.")
 			return
 		}
+		if cfg.Root != "" && !jobs.valid(path) {
+			fail(w, 400, "Choose a folder under the configured workspace root.")
+			return
+		}
 		key := path
 		if runtime.GOOS == "windows" {
 			key = strings.ToLower(key)
@@ -129,6 +155,12 @@ func Handler(db *sql.DB, assets fs.FS, addr string) http.Handler {
 		respond(w, 201, workspace{id, path, input.Agent})
 	})
 	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
+		jobs.mu.Lock()
+		defer jobs.mu.Unlock()
+		if jobs.run != nil {
+			fail(w, 409, "Wait for the running task before removing workspaces.")
+			return
+		}
 		result, err := db.ExecContext(r.Context(), "DELETE FROM workspaces WHERE id=?", r.PathValue("id"))
 		if err != nil {
 			dbError(w)
@@ -151,6 +183,8 @@ func Handler(db *sql.DB, assets fs.FS, addr string) http.Handler {
 			fail(w, 403, "Local requests only.")
 			return
 		}
-		mux.ServeHTTP(w, r)
-	})
+		if auth.allowed(w, r) {
+			mux.ServeHTTP(w, r)
+		}
+	}), nil
 }

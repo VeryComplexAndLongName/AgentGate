@@ -5,7 +5,9 @@ import {
   Check,
   Folder,
   FolderPlus,
-  GitBranch,
+  LogOut,
+  KeyRound,
+  MessageSquare,
   Moon,
   Plus,
   RefreshCw,
@@ -17,21 +19,21 @@ import {
 } from "lucide-react";
 import "./style.css";
 
-type Workspace = { id: number; path: string; agent: string };
+import {
+  request,
+  message,
+  label,
+  send,
+  type Workspace,
+  type User,
+} from "./api";
+import { Users, Credentials } from "./access";
+import { AgentAccount, Chat } from "./chat";
+import "./remote.css";
 type Agent = { id: string; name: string; available: boolean };
 type Health = { platform: string; arch: string };
 type Catalog = { agents: Agent[]; workspaces: Workspace[]; health: Health };
 type Action = { kind: "add" } | { kind: "forget"; workspace: Workspace };
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch("/api/v1/" + path, init);
-  if (!res.ok)
-    throw new Error((await res.json()).error || "Unexpected server response.");
-  return res.status === 204 ? (undefined as T) : res.json();
-}
-const message = (e: unknown) =>
-  e instanceof Error ? e.message : "Server unavailable.";
-const label = (path: string) => path.split(/[\\/]/).pop() || path;
 
 function WorkspaceDialog({
   action,
@@ -47,9 +49,14 @@ function WorkspaceDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [folders, setFolders] = useState<{ root: string; folders: string[] }>();
   const add = action.kind === "add";
   useEffect(() => {
     dialog.current?.showModal();
+    if (add)
+      request<{ root: string; folders: string[] }>("folders")
+        .then(setFolders)
+        .catch((e) => setError(message(e)));
   }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -98,17 +105,19 @@ function WorkspaceDialog({
                 required
                 autoFocus
                 name="path"
+                list="folders"
                 autoComplete="off"
-                placeholder={
-                  catalog.health.platform === "windows"
-                    ? "C:\\Projects\\app"
-                    : "/home/user/projects/app"
-                }
+                placeholder={folders?.root || "Absolute path"}
               />
             </label>
             <p>
-              Use an existing absolute path. AgentGate keeps your files in
-              place.
+              <datalist id="folders">
+                {folders?.folders.map((path) => (
+                  <option key={path} value={path} />
+                ))}
+              </datalist>
+              Choose an existing folder{" "}
+              {folders?.root && "under " + folders.root}.
             </p>
             <label>
               Preferred agent
@@ -124,8 +133,8 @@ function WorkspaceDialog({
           </>
         ) : (
           <p>
-            Remove <strong>{action.workspace.path}</strong> from this list? All
-            files will stay on disk.
+            Remove <strong>{action.workspace.path}</strong> and its chat
+            history? All files will stay on disk.
           </p>
         )}
         {error && <p role="alert">{error}</p>}
@@ -144,6 +153,48 @@ function WorkspaceDialog({
 }
 
 function App() {
+  const [session, setSession] = useState<{ user?: User; setup?: boolean }>(),
+    [error, setError] = useState("");
+  useEffect(() => {
+    const reset = () => setSession({});
+    window.addEventListener("signed-out", reset);
+    request<{ user?: User; setup?: boolean }>("auth/me")
+      .then(setSession)
+      .catch((e) => setError(message(e)));
+    return () => window.removeEventListener("signed-out", reset);
+  }, []);
+  if (session?.user)
+    return <Workbench user={session.user} logout={() => setSession({})} />;
+  const mode = session?.setup ? "setup" : "login";
+  return (
+    <main className="welcome">
+      <div>
+        <div className="brand">
+          <img src="/mark.svg" alt="" width="34" />
+          AgentGate Workbench
+        </div>
+        {error ? (
+          <p role="alert">{error}</p>
+        ) : session ? (
+          <Credentials
+            mode={mode}
+            done={async (fields) => {
+              setSession({
+                user: await send<User>(
+                  "auth/" + mode,
+                  Object.fromEntries(fields),
+                ),
+              });
+            }}
+          />
+        ) : (
+          <p>Connecting...</p>
+        )}
+      </div>
+    </main>
+  );
+}
+function Workbench({ user, logout }: { user: User; logout: () => void }) {
   const [dark, setDark] = useState(() => {
     try {
       return localStorage.getItem("theme") === "dark";
@@ -155,7 +206,11 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [action, setAction] = useState<Action>();
-  const [agentsView, setAgentsView] = useState(location.hash === "#agents");
+  const [route, setRoute] = useState(location.hash);
+  const [page, id] = route.slice(1).split("/");
+  const agentsView = page === "agents";
+  const chatView = user.owner && page === "chat";
+  const { owner } = user;
   async function refresh() {
     setBusy(true);
     try {
@@ -174,7 +229,7 @@ function App() {
   }
   useEffect(() => {
     void refresh();
-    const change = () => setAgentsView(location.hash === "#agents");
+    const change = () => setRoute(location.hash);
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
@@ -197,175 +252,232 @@ function App() {
             AgentGate Workbench
           </a>
           <nav aria-label="Main">
-            <a
-              aria-current={!agentsView ? "page" : undefined}
-              href="#workspaces"
-            >
-              Workspaces
-            </a>
-            <a aria-current={agentsView ? "page" : undefined} href="#agents">
-              Agents
-            </a>
+            {(owner
+              ? ["Workspaces", "Chat", "Agents", "Users"]
+              : ["Workspaces", "Agents"]
+            ).map((name) => (
+              <a
+                key={name}
+                aria-current={
+                  (page || "workspaces") === name.toLowerCase()
+                    ? "page"
+                    : undefined
+                }
+                href={"#" + name.toLowerCase()}
+              >
+                {name}
+              </a>
+            ))}
           </nav>
-          <a
-            className="github"
-            href="https://github.com/VeryComplexAndLongName/AgentGate"
-          >
-            <GitBranch />
-            GitHub
-          </a>
-          <button
-            className="icon theme"
-            onClick={() => setDark(!dark)}
-            title={theme}
-            aria-label={theme}
-          >
-            {dark ? <Sun /> : <Moon />}
-          </button>
-        </div>
-      </header>
-      <main>
-        <section className="hero">
-          <div className="page intro">
-            <div>
-              <div className="tag">
-                <Server />
-                Local server
-              </div>
-              <h1>
-                {agentsView ? (
-                  <>
-                    Coding <strong>agents</strong>
-                  </>
-                ) : (
-                  <>
-                    Project <strong>workspaces</strong>
-                  </>
-                )}
-              </h1>
-              <p>
-                {agentsView
-                  ? "Check which command line tools the server can find."
-                  : "Register a project directory and choose its preferred coding agent."}
-              </p>
-              {agentsView ? (
-                <a className="link" href="#workspaces">
-                  View workspaces <ArrowRight />
-                </a>
-              ) : (
-                <button
-                  className="primary"
-                  disabled={!data || busy || !!error}
-                  onClick={() => setAction({ kind: "add" })}
-                >
-                  <Plus />
-                  Add workspace
-                </button>
-              )}
-            </div>
-            <img className="art" src="/network.svg" alt="" />
-          </div>
-        </section>
-        <div className="page content">
-          <div className="row">
-            <h2>
-              {agentsView ? "Agent discovery" : "Registered folders"}{" "}
-              <span className="number">
-                {data &&
-                  (agentsView ? data.agents.length : data.workspaces.length)}
-              </span>
-            </h2>
+          <div className="tools">
             <button
               className="icon"
-              title="Refresh catalog"
-              aria-label="Refresh catalog"
-              disabled={busy}
-              onClick={refresh}
+              title={"Change password for " + user.name}
+              aria-label="Change password"
+              onClick={() => (location.hash = "password")}
             >
-              <RefreshCw />
+              <KeyRound />
+            </button>
+            <button
+              className="icon"
+              title="Sign out"
+              aria-label="Sign out"
+              onClick={() =>
+                send("auth/logout")
+                  .then(logout)
+                  .catch((e) => setError(message(e)))
+              }
+            >
+              <LogOut />
+            </button>
+            <button
+              className="icon theme"
+              onClick={() => setDark(!dark)}
+              title={theme}
+              aria-label={theme}
+            >
+              {dark ? <Sun /> : <Moon />}
             </button>
           </div>
-          {error ? (
-            <p role="alert">{error} Refresh to retry.</p>
-          ) : !data ? (
-            <p role="status">Reading catalog...</p>
-          ) : agentsView ? (
-            <>
+        </div>
+      </header>
+      {page === "password" ? (
+        <main className="page content">
+          <Credentials
+            mode="password"
+            done={async (fields) => {
+              await send("auth/password", Object.fromEntries(fields));
+              location.hash = "workspaces";
+              logout();
+            }}
+          />
+        </main>
+      ) : page === "users" && owner ? (
+        <Users />
+      ) : chatView && data ? (
+        <Chat
+          route={id || ""}
+          workspaces={data.workspaces.filter((w) => w.agent === "codex")}
+        />
+      ) : (
+        <main>
+          <section className="hero">
+            <div className="page intro">
+              <div>
+                <div className="tag">
+                  <Server />
+                  AgentGate Server
+                </div>
+                <h1>
+                  {agentsView ? (
+                    <>
+                      Coding <strong>agents</strong>
+                    </>
+                  ) : (
+                    <>
+                      Project <strong>workspaces</strong>
+                    </>
+                  )}
+                </h1>
+                <p>
+                  {agentsView
+                    ? "Manage your coding connection on the server."
+                    : "Register a project directory and choose its preferred coding agent."}
+                </p>
+                {agentsView ? (
+                  <a className="link" href="#workspaces">
+                    View workspaces <ArrowRight />
+                  </a>
+                ) : (
+                  owner && (
+                    <button
+                      className="primary"
+                      disabled={!data || busy || !!error}
+                      onClick={() => setAction({ kind: "add" })}
+                    >
+                      <Plus />
+                      Add workspace
+                    </button>
+                  )
+                )}
+              </div>
+              <img className="art" src="/network.svg" alt="" />
+            </div>
+          </section>
+          <div className="page content">
+            <div className="row">
+              <h2>
+                {agentsView ? "Agent discovery" : "Registered folders"}{" "}
+                <span className="number">
+                  {data &&
+                    (agentsView ? data.agents.length : data.workspaces.length)}
+                </span>
+              </h2>
+              <button
+                className="icon"
+                title="Refresh catalog"
+                aria-label="Refresh catalog"
+                disabled={busy}
+                onClick={refresh}
+              >
+                <RefreshCw />
+              </button>
+            </div>
+            {error ? (
+              <p role="alert">{error} Refresh to retry.</p>
+            ) : !data ? (
+              <p role="status">Reading catalog...</p>
+            ) : agentsView ? (
+              <>
+                {owner && <AgentAccount />}
+                <ul>
+                  {data.agents.map((a) => (
+                    <li key={a.id}>
+                      <span className="tile">
+                        <Terminal />
+                      </span>
+                      <div className="grow">
+                        <strong>{a.name}</strong>
+                        <code>{a.id}</code>
+                      </div>
+                      <span className={a.available ? "ready" : "muted"}>
+                        {a.available ? (
+                          <>
+                            <Check />
+                            Configured
+                          </>
+                        ) : (
+                          "Not found"
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="note">
+                  Only Codex supports chat. Claude Code is listed for discovery.
+                </p>
+              </>
+            ) : data.workspaces.length ? (
               <ul>
-                {data.agents.map((a) => (
-                  <li key={a.id}>
+                {data.workspaces.map((w) => (
+                  <li key={w.id}>
                     <span className="tile">
-                      <Terminal />
+                      <Folder />
                     </span>
                     <div className="grow">
-                      <strong>{a.name}</strong>
-                      <code>{a.id}</code>
+                      <strong>{label(w.path)}</strong>
+                      <code>{w.path}</code>
                     </div>
-                    <span className={a.available ? "ready" : "muted"}>
-                      {a.available ? (
-                        <>
-                          <Check />
-                          On PATH
-                        </>
-                      ) : (
-                        "Not found"
-                      )}
+                    <span className="agent">
+                      {data.agents.find((a) => a.id === w.agent)?.name}
                     </span>
+                    {owner && w.agent === "codex" && (
+                      <a
+                        href={"#chat/new-" + w.id}
+                        className="link"
+                        title="Start conversation"
+                        aria-label={"Chat in " + label(w.path)}
+                      >
+                        <MessageSquare /> Chat
+                      </a>
+                    )}
+                    {owner && (
+                      <button
+                        className="icon"
+                        title="Forget workspace"
+                        aria-label={"Forget " + label(w.path)}
+                        disabled={busy}
+                        onClick={() =>
+                          setAction({ kind: "forget", workspace: w })
+                        }
+                      >
+                        <Trash2 />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
-              <p className="note">
-                Discovery checks the server PATH only. It never launches a CLI
-                or reads your account. Restart the server after changing its
-                PATH.
-              </p>
-            </>
-          ) : data.workspaces.length ? (
-            <ul>
-              {data.workspaces.map((w) => (
-                <li key={w.id}>
-                  <span className="tile">
-                    <Folder />
-                  </span>
-                  <div className="grow">
-                    <strong>{label(w.path)}</strong>
-                    <code>{w.path}</code>
-                  </div>
-                  <span className="agent">
-                    {data.agents.find((a) => a.id === w.agent)?.name}
-                  </span>
-                  <button
-                    className="icon"
-                    title="Forget workspace"
-                    aria-label={"Forget " + label(w.path)}
-                    disabled={busy}
-                    onClick={() => setAction({ kind: "forget", workspace: w })}
-                  >
-                    <Trash2 />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="empty">
-              <FolderPlus />
-              <h3>No workspaces yet</h3>
-              <p>Add a folder to keep its path and agent preference here.</p>
-            </div>
-          )}
-          {data && !error && (
-            <div className="meta">
-              <span>
-                <span className="dot" />
-                Connected to {data.health.platform} / {data.health.arch}
-              </span>
-              <a href="#agents">
-                {count} of {data.agents.length} agents found <ArrowRight />
-              </a>
-            </div>
-          )}
-        </div>
-      </main>
+            ) : (
+              <div className="empty">
+                <FolderPlus />
+                <h3>No workspaces yet</h3>
+                <p>Add a folder to keep its path and agent preference here.</p>
+              </div>
+            )}
+            {data && !error && (
+              <div className="meta">
+                <span>
+                  <span className="dot" />
+                  Connected to {data.health.platform} / {data.health.arch}
+                </span>
+                <a href="#agents">
+                  {count} of {data.agents.length} agents found <ArrowRight />
+                </a>
+              </div>
+            )}
+          </div>
+        </main>
+      )}
       {action && data && (
         <WorkspaceDialog
           action={action}

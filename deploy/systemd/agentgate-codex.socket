@@ -1,0 +1,10 @@
+[Unit]
+Description=AgentGate private Codex socket
+[Socket]
+ListenStream=/run/agentgate-codex.sock
+SocketUser=agentgate
+SocketMode=0600
+Accept=yes
+RemoveOnStop=true
+[Install]
+WantedBy=sockets.target

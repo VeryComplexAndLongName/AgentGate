@@ -2,16 +2,12 @@
 
 The Go process serves embedded Vite assets and the HTTP API from one listener. React consumes the same contract available to local clients. One SQLite connection serializes catalog writes. The unique path key handles concurrent submissions and case differences on Windows. Directory symlinks are resolved before insertion.
 
-## Current boundary
+## Access and execution
 
-The catalog identifies each agent by a stable command name. A PATH match does not establish a subscription or a working login. The UI stores its color preference in browser storage. Workspace registrations survive a server restart. Forgetting a workspace deletes only its row.
+A private bootstrap file gates creation of the only owner. Browser sessions use random HttpOnly SameSite=Strict cookies. SQLite stores only their SHA-256 digests. Passwords use PBKDF2-HMAC-SHA256 with a fresh salt and 600000 iterations. Every write requires X-AgentGate: 1. Viewers can read registrations and agent availability.
 
-## Next changes
+Discovery checks PATH or a configured worker socket. Provider operations use the Codex App Server v2 JSON lines protocol over child process stdio or a private systemd socket. Before every turn the adapter requires ChatGPT, validates model and reasoning effort, starts or resumes a thread and checks the OpenAI provider, workspace-write sandbox and on-request user approvals. Unknown requests are rejected. Only single non-secret questions are supported.
 
-1. Add operator bootstrap, secure sessions, device revocation and workspace grants before allowing remote access. Enforce server limits independently of UI choices.
-2. Introduce a Codex App Server adapter over private stdio. Keep the provider login with the authorized user. Verify supported subscription flows before enabling them. Never silently fall back to metered API billing.
-3. Persist thread IDs and an ordered event log. Support WebSocket replay, cancellation, approval requests and reconnects. Separate the browser lifetime from process ownership.
-4. Add Claude Code through a supported integration with explicit permission handling. Check provider terms and supported login methods independently.
-5. Apply process limits, idle shutdown and isolated working directories. Recheck filesystem boundaries before every run. Add audit, model selection, effort settings, Git diffs and MCP controls.
+The server owns a single active turn. Each accepted message and its events are stored in SQLite. Polling by event ID allows multiple browsers to reconnect. Text deltas are batched and the completed message supersedes its preview. Individual event bodies are limited to 64 KiB. Pending approvals are held in memory with unique decision IDs. No automatic replay occurs on a crash. Startup marks unfinished chats interrupted. Removing a registration also removes its local chat records.
 
-Remote deployment requires a separate reviewed change covering TLS, identities, secret storage, backup and rollback. No application deployment is part of this preview.
+See [Linux operations](linux.md) for private SSH transport and service limits. Future work includes independent provider integrations, richer tool permissions and retention controls.

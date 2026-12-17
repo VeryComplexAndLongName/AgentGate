@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,27 @@ import (
 
 const addr = "127.0.0.1:8787"
 
+func signed(t *testing.T, db *sql.DB) http.Handler {
+	h, err := Handler(db, fstest.MapFS{}, addr, Config{Data: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("INSERT OR IGNORE INTO users(id,name,salt,hash,owner) VALUES(1,'owner','s','h',1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: cookieName, Value: token()}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(cookie)
+	if _, err = db.Exec("INSERT INTO sessions VALUES(?,1,unixepoch()+60)", sessionID(r)); err != nil {
+		t.Fatal(err)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.AddCookie(cookie)
+		r.Header.Set("X-AgentGate", "1")
+		h.ServeHTTP(w, r)
+	})
+}
 func call(t *testing.T, h http.Handler, method, path, body string, code int) string {
 	t.Helper()
 	r := httptest.NewRequest(method, "http://"+addr+"/api/v1/"+path, strings.NewReader(body))
@@ -35,7 +57,7 @@ func TestLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Handler(db, fstest.MapFS{}, addr)
+	h := signed(t, db)
 	create := func(path, agent string, want int) {
 		data, _ := json.Marshal(map[string]string{"path": path, "agent": agent})
 		call(t, h, "POST", "workspaces", string(data), want)
@@ -53,7 +75,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h = Handler(db, fstest.MapFS{}, addr)
+	h = signed(t, db)
 	var list []workspace
 	if json.Unmarshal([]byte(call(t, h, "GET", "workspaces", "", 200)), &list) != nil || len(list) != 1 || list[0].Agent != "claude" {
 		t.Fatal(list)
@@ -75,7 +97,7 @@ func TestBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h := Handler(db, fstest.MapFS{}, addr)
+	h := signed(t, db)
 	if strings.Count(call(t, h, "GET", "agents", "", 200), `"available":false`) != 2 {
 		t.Fatal("unexpected agents")
 	}
