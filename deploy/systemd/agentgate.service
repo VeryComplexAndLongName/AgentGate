@@ -1,0 +1,23 @@
+[Unit]
+Description=AgentGate Workbench
+After=network.target agentgate-codex.socket
+Requires=agentgate-codex.socket
+
+[Service]
+User=agentgate
+Group=agentgate
+WorkingDirectory=/var/lib/agentgate
+ExecStart=/opt/agentgate/agentgate -data /var/lib/agentgate -root /srv/agentgate/projects -codex-socket /run/agentgate-codex.sock
+Restart=on-failure
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=yes
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/agentgate
+InaccessiblePaths=/var/lib/agworker
+TasksMax=64
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
