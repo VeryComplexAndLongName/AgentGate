@@ -10,3 +10,4 @@ bin/
 playwright-report/
 test-results/
 .DS_Store
+setup-code

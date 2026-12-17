@@ -17,6 +17,8 @@ import (
 func main() {
 	port := flag.Uint("port", 8787, "loopback port")
 	data := flag.String("data", "", "private directory for the workspace database")
+	rootDir := flag.String("root", "", "allowed server workspace directory (required for Codex)")
+	socket := flag.String("codex-socket", "", "private worker socket (defaults to local Codex CLI)")
 	flag.Parse()
 	if *port < 1 || *port > 65535 {
 		log.Fatal("invalid port")
@@ -41,7 +43,12 @@ func main() {
 		log.Fatal(err)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
-	server := &http.Server{Addr: addr, Handler: catalog.Handler(db, root, addr), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	handler, err := catalog.Handler(db, root, addr, catalog.Config{Data: *data, Root: *rootDir, Socket: *socket})
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("Initial owner setup code file: %s", filepath.Join(*data, "setup-code"))
+	server := &http.Server{Addr: addr, Handler: handler, ReadTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Printf("AgentGate Workbench at http://%s", addr)
 	log.Fatal(server.ListenAndServe())
 }
