@@ -1,3 +1,4 @@
+import { GitButton } from "./git";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -435,6 +436,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                     <span className="agent">
                       {data.agents.find((a) => a.id === w.agent)?.name}
                     </span>
+                    {owner && <GitButton workspace={w} />}
                     {owner && w.agent === "codex" && (
                       <a
                         href={"#chat/new-" + w.id}

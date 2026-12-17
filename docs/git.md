@@ -1,4 +1,4 @@
-# Repository cloning
+# Repository cloning and Git operations
 
 ## Direct connections
 
@@ -8,9 +8,19 @@ Paste an HTTP(S) clone URL without credentials or enter owner/repository with th
 
 One clone runs at a time with a 15 minute timeout. Check disk space before cloning. Folder names must be a single safe component. Existing directories are never replaced. Success adds a Codex workspace. Review its contents before running code. A server restart may leave a folder behind. Inspect it before using Add workspace. The status endpoint keeps the current or last job in memory.
 
+## Commit, pull and push
+
+Only the owner can open Git on a registered checkout under the configured root. Finish active coding and cloning first. Changes shows two-column porcelain codes (index and working tree). Click a file for the diff against HEAD. Check files to commit their full current contents. Unselected staged files stay staged. A failed operation may leave new files marked intent-to-add. Refresh status before retrying.
+
+Use Branches to create a branch from HEAD before committing to a protected repository. Switch to an existing local branch with a clean working tree. In Sync, choose a remote or add one using its clean GitHub or Gitea URL. Ahead and behind counts use the last locally known same-name remote branch. Pull fetches only that branch and permits fast-forward updates on clean trees. Divergence requires separate reconciliation. No automatic stash or force push is offered.
+
+Provide a one-operation token with repository read access for private pulls or write access for pushes. Enter the Git username for Gitea. Push sends committed history through the displayed revision to the same branch name, creating it if permitted. Confirm the destination. Protect sensitive files before committing and do not send private history to public mirrors. Forge branch protection still applies. Open a PR at the forge if required.
+
+Use standard Git checkouts with a .git directory and conventional configuration. Linked worktrees, submodules, custom hooks, signing, helpers, URL rewrites, custom push URLs and in-progress merges are outside this workflow. The worker disables hooks, so run your checks separately. Up to 2000 changed files, 500 files per commit, 512 KiB per preview and 90 seconds per operation. After a timeout, check the remote before retrying.
+
 ## Optional LAN relay
 
-When only the laptop can reach Gitea, run the companion on that laptop. It accepts mutual TLS on 127.0.0.1:18789 and forwards only smart HTTP upload-pack discovery and fetch requests to the configured origin. No API, browser cookies, ambient Git credentials or push operations are forwarded.
+When only the laptop can reach Gitea, run the companion on that laptop. It accepts mutual TLS on 127.0.0.1:18789 and forwards smart HTTP upload-pack discovery and fetch requests to the configured origin. The companion rejects API requests and forwards neither browser cookies nor ambient Git credentials. Add the explicit `-allow-push` flag to enable authenticated receive-pack discovery and upload (up to 256 MiB). Gitea validates write access.
 
 1. Build `go build -o bin/git-relay ./cmd/git-relay`. Generate a dedicated private CA and separate server and client certificates with serverAuth and clientAuth usage. Include IP SAN 127.0.0.1 in the server certificate. Restrict key access. Keep the server private key on the laptop. Install the CA and client certificate and key in a root-only server directory. Renew before expiration.
 2. Run `git-relay -gitea https://git.example.org -ca ca.pem -cert server.crt -key server.key` on the laptop. Keep the normal UI tunnel separate. Use a separate SSH identity limited to remote forwarding on this loopback port with no shell or other forwarding. Use `ssh -NT -o ExitOnForwardFailure=yes -R 127.0.0.1:18789:127.0.0.1:18789 relay@server`. Keep both running for the transfer.
@@ -23,4 +33,4 @@ LoadCredential=ca.pem.crt:/etc/agentgate/tls/client.crt
 LoadCredential=ca.pem.key:/etc/agentgate/tls/client.key
 ```
 
-Reload units and restart the idle web process. Without systemd credentials the worker reads the CA path and its .crt and .key siblings. The checked-out origin stays the original Gitea URL. The relay is scoped to cloning. Subsequent Git fetch and push require their own network route and credentials.
+Reload units and restart the idle web process. Without systemd credentials the worker reads the CA path and its .crt and .key siblings. The checked-out origin stays the original Gitea URL. AgentGate also routes Gitea pull and push through this channel. Keep the laptop connected throughout the transfer. External Git clients need their own route and credentials.

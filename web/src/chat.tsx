@@ -1,3 +1,4 @@
+import { GitButton } from "./git";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUp,
@@ -565,6 +566,11 @@ function Conversation({
             </option>
           ))}
         </select>
+        {workspaces
+          .filter((w) => w.id === workspace)
+          .map((w) => (
+            <GitButton key={w.id} workspace={w} />
+          ))}
         <span role="status" className={running ? "ready" : ""}>
           {pending ? "Waiting for you" : status || "New chat"}
         </span>

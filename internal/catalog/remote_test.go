@@ -85,6 +85,8 @@ func TestSessions(t *testing.T) {
 		viewer.do("GET", p, "", 403)
 	}
 	viewer.do("POST", "workspaces", "{}", 403)
+	viewer.do("POST", "workspaces/1/git", `{"action":"status"}`, 403)
+	b.do("POST", "workspaces/1/git", `{"action":"status","directory":"/tmp"}`, 400)
 	viewer.do("POST", "clone", "{}", 403)
 	viewer.do("GET", "clone", "", 403)
 	b.do("POST", "clone", `{"source":"https://invalid.test/a/b"}`, 400)
@@ -155,6 +157,7 @@ func TestDetachedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.do("POST", "chats", body, 409)
+	b.do("POST", "workspaces/1/git", `{"action":"commit"}`, 409)
 	b.do("DELETE", "workspaces/1", "", 409)
 	b.do("POST", "chats/1/decision", `{"id":"stale","accept":true}`, 409)
 	b.do("POST", "chats/1/decision", fmt.Sprintf(`{"id":%q,"accept":true}`, feed.Pending.ID), 204)

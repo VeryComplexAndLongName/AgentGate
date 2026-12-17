@@ -80,6 +80,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	auth.routes(mux)
 	jobs.routes(mux)
 	jobs.cloneRoutes(mux)
+	mux.HandleFunc("POST /api/v1/workspaces/{id}/git", jobs.git)
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
 			dbError(w)
@@ -165,7 +166,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
 		jobs.mu.Lock()
 		defer jobs.mu.Unlock()
-		if jobs.run != nil || jobs.clone.State == "running" {
+		if jobs.gitBusy || jobs.run != nil || jobs.clone.State == "running" {
 			fail(w, 409, "Wait for the running task before removing workspaces.")
 			return
 		}
