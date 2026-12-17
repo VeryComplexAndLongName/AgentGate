@@ -7,7 +7,7 @@
     "workbench": "openspec-ui-cli open workbench --cwd .",
     "diagnose": "openspec-ui-cli diagnose workspace --cwd .",
     "specs": "openspec validate --all --strict",
-    "check": "npm run specs && npm run build && go vet ./... && go test ./... && go build -o bin/ ./cmd/agentgate",
+    "check": "npm run specs && npm run build && go vet ./... && go test -count=1 ./... && go build -o bin/ ./cmd/agentgate",
     "test:ui": "playwright test"
   },
   "dependencies": {
