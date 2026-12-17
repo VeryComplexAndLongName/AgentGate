@@ -1,0 +1,12 @@
+node_modules/
+web/dist/
+bin/
+.env*
+*.db
+*.db-*
+*.pem
+*.key
+.openspec-ui/
+playwright-report/
+test-results/
+.DS_Store

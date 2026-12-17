@@ -1,0 +1,109 @@
+openapi: 3.1.0
+info:
+  title: AgentGate Workbench
+  version: 0.1.0-preview
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: Server platform and database readiness
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, platform, arch]
+                properties:
+                  status: { const: ok }
+                  platform: { type: string }
+                  arch: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+  /agents:
+    get:
+      operationId: agents
+      responses:
+        '200':
+          description: CLI discovery on the server PATH
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, available]
+                  properties:
+                    id: { $ref: '#/components/schemas/Agent' }
+                    name: { type: string }
+                    available: { type: boolean }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces:
+    get:
+      operationId: listWorkspaces
+      responses:
+        '200':
+          description: Newest registration first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Workspace' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: addWorkspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Registration' }
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workspace' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces/{id}:
+    delete:
+      operationId: forgetWorkspace
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '204': { description: Registration removed. Files unchanged. }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  schemas:
+    Agent:
+      type: string
+      enum: [codex, claude]
+    Registration:
+      type: object
+      required: [path, agent]
+      properties:
+        path: { type: string, description: Absolute directory path on the server }
+        agent: { $ref: '#/components/schemas/Agent' }
+    Workspace:
+      allOf:
+        - $ref: '#/components/schemas/Registration'
+        - type: object
+          required: [id]
+          properties:
+            id: { type: integer, minimum: 1 }
+  responses:
+    Error:
+      description: Invalid input, forbidden origin, missing record, duplicate or database error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
