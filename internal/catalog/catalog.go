@@ -1,0 +1,156 @@
+package catalog
+
+import (
+	"database/sql"
+	"encoding/json"
+	"io"
+	"io/fs"
+	_ "modernc.org/sqlite"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+type workspace struct {
+	ID    int64  `json:"id"`
+	Path  string `json:"path"`
+	Agent string `json:"agent"`
+}
+
+type agent struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Available bool   `json:"available"`
+}
+
+func Open(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec("CREATE TABLE IF NOT EXISTS workspaces(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, agent TEXT NOT NULL, path_key TEXT UNIQUE NOT NULL)")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func respond(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	respond(w, code, map[string]string{"error": msg})
+}
+func dbError(w http.ResponseWriter) { fail(w, 500, "Could not access the workspace database.") }
+
+func Handler(db *sql.DB, assets fs.FS, addr string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		if db.PingContext(r.Context()) != nil {
+			dbError(w)
+			return
+		}
+		respond(w, 200, map[string]string{"status": "ok", "platform": runtime.GOOS, "arch": runtime.GOARCH})
+	})
+	mux.HandleFunc("GET /api/v1/agents", func(w http.ResponseWriter, r *http.Request) {
+		agents := []agent{{ID: "codex", Name: "OpenAI Codex"}, {ID: "claude", Name: "Claude Code"}}
+		for i, a := range agents {
+			_, err := exec.LookPath(a.ID)
+			agents[i].Available = err == nil
+		}
+		respond(w, 200, agents)
+	})
+	mux.HandleFunc("GET /api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		rows, err := db.QueryContext(r.Context(), "SELECT id, path, agent FROM workspaces ORDER BY id DESC")
+		if err != nil {
+			dbError(w)
+			return
+		}
+		defer rows.Close()
+		list := []workspace{}
+		for rows.Next() {
+			var item workspace
+			if rows.Scan(&item.ID, &item.Path, &item.Agent) != nil {
+				dbError(w)
+				return
+			}
+			list = append(list, item)
+		}
+		if rows.Err() != nil {
+			dbError(w)
+			return
+		}
+		respond(w, 200, list)
+	})
+	mux.HandleFunc("POST /api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		var input struct{ Path, Agent string }
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || (input.Agent != "claude" && input.Agent != "codex") {
+			fail(w, 400, "Provide a directory and a supported agent.")
+			return
+		}
+		if !filepath.IsAbs(input.Path) || (runtime.GOOS == "windows" && strings.HasPrefix(filepath.ToSlash(input.Path), "//")) {
+			fail(w, 400, "Enter an absolute local path on the server.")
+			return
+		}
+		path, err := filepath.EvalSymlinks(input.Path)
+		if err != nil {
+			fail(w, 400, "Directory not found on the server.")
+			return
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.IsDir() {
+			fail(w, 400, "Select an existing directory.")
+			return
+		}
+		key := path
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		var id int64
+		err = db.QueryRowContext(r.Context(), "INSERT INTO workspaces(path,agent,path_key) VALUES(?,?,?) ON CONFLICT(path_key) DO NOTHING RETURNING id", path, input.Agent, key).Scan(&id)
+		if err == sql.ErrNoRows {
+			fail(w, 409, "This workspace is already registered.")
+			return
+		}
+		if err != nil {
+			dbError(w)
+			return
+		}
+		respond(w, 201, workspace{id, path, input.Agent})
+	})
+	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
+		result, err := db.ExecContext(r.Context(), "DELETE FROM workspaces WHERE id=?", r.PathValue("id"))
+		if err != nil {
+			dbError(w)
+			return
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			fail(w, 404, "Workspace not found.")
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /api/", http.NotFound)
+	mux.Handle("GET /", http.FileServerFS(assets))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		origin := r.Header.Get("Origin")
+		if r.Host != addr || (origin != "" && origin != "http://"+addr) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			fail(w, 403, "Local requests only.")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}

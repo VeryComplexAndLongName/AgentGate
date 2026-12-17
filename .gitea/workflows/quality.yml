@@ -1,0 +1,38 @@
+name: Quality
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  quality:
+    name: Verify AgentGate
+    runs-on: openspec-ci
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
+      options: --cpus=2 --memory=4g --memory-swap=4g
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://github.com/actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - uses: https://github.com/actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: npm ci
+      - name: Validate, build and test
+        run: |
+          set -eu
+          test -z "$(gofmt -l cmd internal web/embed.go)"
+          go mod verify
+          npm run check
+      - name: Test the embedded UI
+        run: |
+          chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
+          runuser -u pwuser -- env PATH="$PATH" npm run test:ui
