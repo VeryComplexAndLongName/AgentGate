@@ -1,0 +1,177 @@
+// Package repository handles an allowlisted Git clone. It never runs project scripts.
+package repository
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Root, Gitea, Relay, CA, Socket string
+}
+type Request struct {
+	Source   string `json:"source"`
+	Folder   string `json:"folder"`
+	Username string `json:"username"`
+	Token    string `json:"token"`
+}
+
+const GitHub = "https://github.com"
+
+var segment = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,119}$`)
+
+func ValidName(s string) bool {
+	return segment.MatchString(s) && !strings.HasSuffix(s, ".") && filepath.IsLocal(s)
+}
+func (cfg Config) Check() error {
+	if cfg.Gitea == "" && cfg.Relay == "" {
+		return nil
+	}
+	u, e := url.Parse(cfg.Gitea)
+	if e != nil || u.Hostname() == "" || u.User != nil || cfg.Gitea != u.Scheme+"://"+u.Host || (u.Scheme != "https" && u.Scheme != "http") || strings.EqualFold(u.Hostname(), "github.com") {
+		return errors.New("invalid Gitea origin")
+	}
+	if cfg.Relay != "" {
+		v, e := url.Parse(cfg.Relay)
+		if e != nil || v.Hostname() != "127.0.0.1" || v.Port() == "" || cfg.Relay != "https://"+v.Host || cfg.CA == "" {
+			return errors.New("expected a TLS loopback relay and CA file")
+		}
+	}
+	return nil
+}
+func (cfg Config) Normalize(r *Request) error {
+	if cfg.Root == "" || cfg.Check() != nil {
+		return errors.New("Repository cloning is not configured.")
+	}
+	source := strings.TrimSpace(r.Source)
+	host := GitHub
+	if cfg.Gitea != "" && strings.HasPrefix(source, cfg.Gitea+"/") {
+		host = cfg.Gitea
+	}
+	path, ok := strings.CutPrefix(source, host+"/")
+	owner, name, split := strings.Cut(strings.TrimSuffix(path, ".git"), "/")
+	if !ok || !split || !ValidName(owner) || !ValidName(name) {
+		return errors.New("Use the configured repository URL with an owner and repository name.")
+	}
+	r.Source = host + "/" + owner + "/" + name + ".git"
+	r.Folder = strings.TrimSpace(r.Folder)
+	if r.Folder == "" {
+		r.Folder = name
+	}
+	if !ValidName(r.Folder) {
+		return errors.New("Choose a single folder name using letters, numbers, underscores, dots or hyphens.")
+	}
+	if len(r.Token) > 1024 || strings.ContainsAny(r.Token, "\x00\r\n ") || len(r.Username) > 120 || strings.ContainsAny(r.Username, ":\r\n\x00") {
+		return errors.New("Invalid Git credentials.")
+	}
+	if r.Token != "" && host != GitHub && r.Username == "" {
+		return errors.New("Enter your Gitea username with the access token.")
+	}
+	return nil
+}
+
+const Timeout = 15 * time.Minute
+
+var unavailable = errors.New("Git worker unavailable. Check the server and workspace before retrying.")
+
+// Clone uses a private Unix socket for separated service identities.
+func (cfg Config) Clone(r Request) error {
+	if e := cfg.Normalize(&r); e != nil {
+		return e
+	}
+	if cfg.Socket == "" {
+		return cfg.local(r)
+	}
+	c, e := net.DialTimeout("unix", cfg.Socket, 5*time.Second)
+	if e != nil {
+		return unavailable
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(Timeout + 10*time.Second))
+	if json.NewEncoder(c).Encode(r) != nil {
+		return unavailable
+	}
+	var msg string
+	if json.NewDecoder(io.LimitReader(c, 4096)).Decode(&msg) != nil {
+		return unavailable
+	}
+	if msg != "" {
+		return errors.New(msg)
+	}
+	return nil
+}
+func (cfg Config) Serve(in io.Reader, out io.Writer) error {
+	var r Request
+	msg := "Invalid worker request."
+	if json.NewDecoder(io.LimitReader(in, 16384)).Decode(&r) == nil {
+		cfg.Socket = ""
+		if err := cfg.Clone(r); err != nil {
+			msg = err.Error()
+		} else {
+			msg = ""
+		}
+	}
+	return json.NewEncoder(out).Encode(msg)
+}
+func (cfg Config) local(r Request) error {
+	dest := filepath.Join(cfg.Root, r.Folder)
+	if e := os.Mkdir(dest, 0750); e != nil {
+		return errors.New("Cannot create folder. Check the name, free space and permissions.")
+	}
+	created, err := os.Lstat(dest)
+	if err != nil {
+		return unavailable
+	}
+	keep := false
+	defer func() {
+		if cur, e := os.Lstat(dest); !keep && e == nil && os.SameFile(created, cur) {
+			_ = os.RemoveAll(dest)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	args := []string{"-c", "credential.helper=", "-c", "http.followRedirects=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.http.allow=always", "-c", "fetch.fsckObjects=true"}
+	env := []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1"}
+	if root := os.Getenv("SystemRoot"); root != "" {
+		env = append(env, "SystemRoot="+root)
+	}
+	relay := cfg.Relay != "" && strings.HasPrefix(r.Source, cfg.Gitea+"/")
+	if relay {
+		args = append(args, "-c", "url."+cfg.Relay+"/.insteadOf="+cfg.Gitea+"/")
+		env = append(env, "GIT_SSL_CAINFO="+cfg.CA, "GIT_SSL_CERT="+cfg.CA+".crt", "GIT_SSL_KEY="+cfg.CA+".key")
+	}
+	if r.Token != "" {
+		user := r.Username
+		if user == "" {
+			user = "x-access-token"
+		}
+		header := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+r.Token))
+		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0="+header)
+	}
+	cmd := exec.CommandContext(ctx, "git", append(args, "clone", "--quiet", "--no-local", "--no-recurse-submodules", "--template=", "--", r.Source, dest)...)
+	cmd.Dir = cfg.Root
+	cmd.Env = env
+	cmd.WaitDelay = 2 * time.Second
+	if e := cmd.Run(); e != nil {
+		if ctx.Err() != nil {
+			return errors.New("Clone timed out. Check connectivity and repository size.")
+		}
+		if relay {
+			return errors.New("Gitea clone failed. Check the laptop relay, LAN connection, repository and read token.")
+		}
+		return errors.New("Clone failed. Check the repository URL, read token, server connectivity and disk space.")
+	}
+	keep = true
+	return nil
+}

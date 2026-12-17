@@ -267,3 +267,100 @@ pre {
     font-size: 13px;
   }
 }
+.workspace-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.workspace-actions > [role] {
+  flex-basis: 100%;
+  margin-top: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.clone details {
+  font: inherit;
+  margin: 18px 0;
+  padding: 0;
+}
+.clone summary {
+  color: var(--accent);
+  font-weight: 600;
+}
+.clone p {
+  margin: 8px 0;
+}
+dialog {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+@media (max-width: 430px) {
+  .workspace-actions {
+    gap: 6px;
+  }
+  .workspace-actions > button {
+    padding: 8px;
+    font-size: 13px;
+  }
+}
+.picker {
+  min-width: 0;
+  max-width: 56%;
+  padding: 7px 9px;
+}
+.picker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.options {
+  width: min(360px, 92vw);
+  max-height: 70dvh;
+  padding: 14px;
+}
+.options > .row {
+  position: sticky;
+  top: -14px;
+  background: var(--surface);
+  padding-bottom: 10px;
+}
+.options > button {
+  margin: 6px 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.options > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#send-hint {
+  display: block;
+  font-size: 12px;
+  margin: 6px 2px 0;
+}
+.connect .provider {
+  box-shadow: none;
+  padding: 0;
+  border: 0;
+}
+.connect .row {
+  flex-wrap: wrap;
+}
+.connect > .row span {
+  flex: 1;
+}
+.compose {
+  margin-top: auto;
+}
+@media (max-height: 600px) {
+  .start {
+    display: none;
+  }
+  .conversation {
+    gap: 6px;
+  }
+  .compose textarea {
+    height: 55px;
+  }
+}

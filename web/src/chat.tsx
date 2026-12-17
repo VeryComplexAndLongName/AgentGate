@@ -10,6 +10,7 @@ import {
   X,
   Terminal,
   Copy,
+  ChevronDown,
 } from "lucide-react";
 import { request, message, label, send, type Workspace } from "./api";
 type Model = {
@@ -24,7 +25,9 @@ type Provider = {
   models?: Model[];
   device?: { verificationUrl: string; userCode: string };
 };
-export function AgentAccount() {
+export function AgentAccount({
+  onReady,
+}: { onReady?: (v: Provider) => void } = {}) {
   const [state, setState] = useState<Provider>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -34,7 +37,9 @@ export function AgentAccount() {
       const value = action
         ? await send<Provider>("codex/" + action)
         : await request<Provider>("codex");
-      setState(value || (await request<Provider>("codex")));
+      const next = value || (await request<Provider>("codex"));
+      setState(next);
+      if (next.models?.length) onReady?.(next);
       setError("");
     } catch (e) {
       setError(message(e));
@@ -43,7 +48,7 @@ export function AgentAccount() {
     }
   }
   useEffect(() => {
-    void load();
+    void load(onReady ? "login" : "");
   }, []);
   useEffect(() => {
     if (state?.device && !busy) {
@@ -70,7 +75,8 @@ export function AgentAccount() {
         <>
           <p>
             Enter this one-time code on the official sign-in page. Keep it
-            private.
+            private. If OpenAI blocks device codes, enable device code sign-in
+            under ChatGPT Settings / Security. Then cancel here and start again.
           </p>
           <code className="device">{state.device.userCode}</code>
           <div className="row">
@@ -209,6 +215,99 @@ function Transcript({ entries }: { entries: Entry[] }) {
     </div>
   );
 }
+function Picker({
+  name,
+  options,
+  value,
+  choose,
+}: {
+  name: string;
+  options: { label: string; value: string }[];
+  value: string;
+  choose: (id: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const current = options.find((o) => o.value === value)?.label || value;
+  return (
+    <>
+      <button
+        type="button"
+        className="picker"
+        title={name + " - " + current}
+        aria-label={name + " - " + current}
+        aria-haspopup="dialog"
+        onClick={() => ref.current?.showModal()}
+      >
+        <span>{current}</span>
+        <ChevronDown />
+      </button>
+      <dialog className="options" ref={ref} aria-label={name}>
+        <div className="row">
+          <h2>{name}</h2>
+          <button
+            type="button"
+            className="icon"
+            title="Close"
+            aria-label="Close"
+            onClick={() => ref.current?.close()}
+          >
+            <X />
+          </button>
+        </div>
+        {options.map((o) => (
+          <button
+            type="button"
+            key={o.value}
+            aria-pressed={value === o.value}
+            onClick={() => {
+              choose(o.value);
+              ref.current?.close();
+            }}
+          >
+            {o.label}
+            {value === o.value && <Check />}
+          </button>
+        ))}
+      </dialog>
+    </>
+  );
+}
+
+function SignIn({
+  ready,
+  close,
+}: {
+  ready: (v: Provider) => void;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="connect"
+      aria-label="Connect ChatGPT"
+      onCancel={close}
+    >
+      <div className="row">
+        <span>Your draft will stay here while you sign in.</span>
+        <button
+          type="button"
+          title="Close"
+          aria-label="Close"
+          className="icon"
+          onClick={close}
+        >
+          <X />
+        </button>
+      </div>
+      <AgentAccount onReady={ready} />
+    </dialog>
+  );
+}
+
 export function Chat({
   route,
   workspaces,
@@ -246,13 +345,42 @@ export function Chat({
     };
   }, [route]);
   const [connectionError, setConnectionError] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [lookup, refreshProvider] = useState(0);
   useEffect(() => {
-    request<Provider>("codex")
-      .then(setProvider)
-      .catch((e) => setConnectionError(message(e)));
-  }, []);
+    if (connecting) return;
+    let stopped = false;
+    function read() {
+      request<Provider>("codex")
+        .then((next) => {
+          if (!stopped) {
+            setProvider(next);
+            setConnectionError("");
+          }
+        })
+        .catch((e) => {
+          if (!stopped) setConnectionError(message(e));
+        });
+    }
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      stopped = true;
+      window.removeEventListener("focus", read);
+    };
+  }, [connecting, lookup]);
   return (
     <main className="page chat">
+      {connecting && (
+        <SignIn
+          ready={(value) => {
+            setProvider(value);
+            setConnectionError("");
+            setConnecting(false);
+          }}
+          close={() => setConnecting(false)}
+        />
+      )}
       <aside>
         <div className="row">
           <h2>Conversations</h2>
@@ -300,16 +428,22 @@ export function Chat({
           models={provider?.models}
           connectionError={
             connectionError ||
-            (provider && !provider.models?.length
-              ? "Connect ChatGPT to send messages."
+            (provider?.account?.type === "chatgpt" && !provider.models?.length
+              ? "No models available for this account."
               : "")
           }
+          checking={!provider && !connectionError}
+          connect={() => setConnecting(true)}
+          retryConnection={() => refreshProvider((n) => n + 1)}
         />
       )}
     </main>
   );
 }
 function Conversation({
+  checking,
+  connect,
+  retryConnection,
   onStatus,
   thread,
   workspace,
@@ -323,6 +457,9 @@ function Conversation({
   workspaces: Workspace[];
   models?: Model[];
   connectionError: string;
+  checking: boolean;
+  connect: () => void;
+  retryConnection: () => void;
 }) {
   const [model, setModel] = useState(thread?.model || ""),
     [effort, setEffort] = useState(thread?.effort || "");
@@ -333,7 +470,7 @@ function Conversation({
   const levels = selected?.supportedReasoningEfforts || [];
   const level = levels.some((e) => e.reasoningEffort === effort)
     ? effort
-    : selected?.defaultReasoningEffort || "";
+    : selected?.defaultReasoningEffort || levels[0]?.reasoningEffort || "";
   const [entries, setEntries] = useState<Entry[]>([]),
     [pending, setPending] = useState<Prompt | null>(null),
     [status, setStatus] = useState(thread?.status || "");
@@ -399,7 +536,13 @@ function Conversation({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!selected || !draft.trim() || busy || running) return;
+    if (busy || running || checking) return;
+    if (!selected) {
+      if (connectionError) retryConnection();
+      else connect();
+      return;
+    }
+    if (!draft.trim()) return;
     void act("messages", {
       message: draft,
       workspace,
@@ -484,23 +627,24 @@ function Conversation({
           )}
         </div>
       )}
-      {connectionError && (
-        <a href="#agents" className="link">
-          {connectionError} Open Agents
-        </a>
-      )}
+      {connectionError && <p role="alert">{connectionError}</p>}
       <form className="compose" onSubmit={submit}>
         <textarea
           rows={3}
           placeholder="Ask Codex to edit files or run tests..."
           aria-label="Message"
+          aria-describedby="send-hint"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
-              !e.nativeEvent.isComposing
+              !e.nativeEvent.isComposing &&
+              !e.repeat &&
+              !e.ctrlKey &&
+              !e.altKey &&
+              !e.metaKey
             ) {
               e.preventDefault();
               e.currentTarget.form?.requestSubmit();
@@ -508,30 +652,45 @@ function Conversation({
           }}
         />
         <div className="row">
-          <select
-            aria-label="Model"
-            value={selected?.model || ""}
-            onChange={(e) => {
-              setModel(e.target.value);
-              setEffort("");
-            }}
-          >
-            {models?.map((m) => (
-              <option key={m.model} value={m.model}>
-                {m.displayName || m.model}
-              </option>
-            ))}
-          </select>
+          {selected && (
+            <Picker
+              name="Model"
+              value={selected.model}
+              options={models!.map((m) => ({
+                value: m.model,
+                label: m.displayName || m.model,
+              }))}
+              choose={(id) => {
+                setModel(id);
+                setEffort("");
+              }}
+            />
+          )}
           {levels.length > 0 && (
-            <select
-              aria-label="Reasoning effort"
-              value={level}
-              onChange={(e) => setEffort(e.target.value)}
+            <Picker
+              name="Reasoning effort"
+              value={level || levels[0].reasoningEffort}
+              options={levels.map((l) => ({
+                label: l.reasoningEffort,
+                value: l.reasoningEffort,
+              }))}
+              choose={setEffort}
+            />
+          )}
+          {!selected && !running && (
+            <button
+              type="button"
+              className="primary"
+              disabled={checking}
+              onClick={connectionError ? retryConnection : connect}
             >
-              {levels.map((l) => (
-                <option key={l.reasoningEffort}>{l.reasoningEffort}</option>
-              ))}
-            </select>
+              {connectionError ? <RefreshCw /> : <LogIn />}
+              {checking
+                ? "Checking ChatGPT..."
+                : connectionError
+                  ? "Retry connection"
+                  : "Sign in with ChatGPT"}
+            </button>
           )}
           {running ? (
             <button
@@ -545,16 +704,23 @@ function Conversation({
               <Square />
             </button>
           ) : (
-            <button
-              className="icon primary"
-              title="Send message"
-              aria-label="Send message"
-              disabled={busy || !selected || !draft.trim()}
-            >
-              <ArrowUp />
-            </button>
+            selected && (
+              <button
+                className="icon primary"
+                title="Send message (Enter)"
+                aria-label="Send message"
+                disabled={busy || !draft.trim()}
+              >
+                <ArrowUp />
+              </button>
+            )
           )}
         </div>
+        <small id="send-hint">
+          {!selected && !running && !checking && !connectionError
+            ? "Connect to choose a model and send your draft."
+            : "Enter to send / Shift+Enter for a new line"}
+        </small>
       </form>
     </section>
   );

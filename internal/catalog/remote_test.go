@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 )
 
 func testRemote(t *testing.T, socket string) (string, http.Handler) {
@@ -22,7 +24,7 @@ func testRemote(t *testing.T, socket string) (string, http.Handler) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { db.Close() })
-	h, e := Handler(db, fstest.MapFS{}, addr, Config{Data: dir, Root: dir, Socket: socket})
+	h, e := Handler(db, fstest.MapFS{}, addr, Config{Data: dir, Root: dir, Socket: socket, Git: repository.Config{Socket: socket}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -83,6 +85,10 @@ func TestSessions(t *testing.T) {
 		viewer.do("GET", p, "", 403)
 	}
 	viewer.do("POST", "workspaces", "{}", 403)
+	viewer.do("POST", "clone", "{}", 403)
+	viewer.do("GET", "clone", "", 403)
+	b.do("POST", "clone", `{"source":"https://invalid.test/a/b"}`, 400)
+	b.do("POST", "clone", `{"source":"https://github.com/a/test.db"}`, 409)
 	b.do("PATCH", "users/1", `{"disabled":true}`, 404)
 	b.do("PATCH", "users/2", `{"disabled":true}`, 204)
 	viewer.do("GET", "agents", "", 401)
@@ -213,4 +219,49 @@ func fakeWorker(conn net.Conn) {
 		}
 		_ = en.Encode(obj{"id": p.ID, "result": result})
 	}
+}
+func TestWorkerRegistration(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "s")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer ln.Close()
+	dir, h := testRemote(t, socket)
+	b := owner(t, h, dir)
+	body := `{"source":"https://github.com/team/demo","token":"fake-private-secret"}`
+	ln.(*net.UnixListener).SetDeadline(time.Now().Add(5 * time.Second))
+	b.do("POST", "clone", body, 202)
+	conn, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	var req struct{ Source, Folder string }
+	if err = json.NewDecoder(conn).Decode(&req); err != nil || req.Source != "https://github.com/team/demo.git" || req.Folder != "demo" {
+		t.Fatal("invalid job")
+	}
+	b.do("POST", "clone", body, 409)
+	if e := os.Mkdir(filepath.Join(dir, "demo"), 0750); e != nil {
+		t.Fatal(e)
+	}
+	if e := json.NewEncoder(conn).Encode(""); e != nil {
+		t.Fatal(e)
+	}
+	for range 200 {
+		s := b.do("GET", "clone", "", 200)
+		if strings.Contains(s, "fake-private-secret") {
+			t.Fatal("leaked credential")
+		}
+		if strings.Contains(s, `"state":"completed"`) {
+			if !strings.Contains(b.do("GET", "workspaces", "", 200), `"agent":"codex"`) {
+				t.Fatal("missing registration")
+			}
+			b.do("POST", "clone", body, 409)
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("job incomplete")
 }

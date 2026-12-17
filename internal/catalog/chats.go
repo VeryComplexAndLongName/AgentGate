@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 )
 
 type Config struct {
+	Git                repository.Config
 	Data, Root, Socket string
 }
 type active struct {
@@ -25,6 +27,7 @@ type active struct {
 	pending   *codex.Approval
 }
 type chats struct {
+	clone       cloneStatus
 	db          *sql.DB
 	cfg         Config
 	mu          sync.Mutex
@@ -219,8 +222,8 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 	defer s.accountMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.run != nil || s.login != nil {
-		fail(w, 409, "A task or sign-in is already active.")
+	if s.clone.State == "running" || s.run != nil || s.login != nil {
+		fail(w, 409, "A task, clone or sign-in is already active.")
 		return
 	}
 	tx, err := s.db.Begin()
