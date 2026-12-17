@@ -29,7 +29,7 @@ func (s *chats) cloneRoutes(m *http.ServeMux) {
 		if !decode(w, r, &in) {
 			return
 		}
-		if e := s.cfg.Git.Normalize(&in); e != nil {
+		if e := s.accounts.apply(&in); e != nil {
 			fail(w, 400, e.Error())
 			return
 		}
@@ -97,6 +97,14 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 	if s.db.QueryRow("SELECT path FROM workspaces WHERE id=?", r.PathValue("id")).Scan(&op.Directory) != nil || !s.valid(op.Directory) {
 		fail(w, 404, "Choose a registered folder under the project root.")
 		return
+	}
+	if op.Action == "pull" || op.Action == "push" {
+		transfer := repository.Request{Source: op.URL, Username: op.Username, Token: op.Token}
+		if err := s.accounts.apply(&transfer); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		op.Username, op.Token = transfer.Username, transfer.Token
 	}
 	result := s.cfg.Git.Run(op)
 	if result.Error != "" {

@@ -20,6 +20,7 @@ func main() {
 	data := flag.String("data", "", "private directory for the workspace database")
 	rootDir := flag.String("root", "", "allowed server workspace directory (required for Codex)")
 	socket := flag.String("codex-socket", "", "private worker socket (defaults to local Codex CLI)")
+	gitKey := flag.String("git-key", "", "private 32-byte encryption key for stored Git accounts")
 	var git repository.Config
 	flag.StringVar(&git.Gitea, "gitea", "", "trusted Gitea origin without a trailing slash")
 	flag.StringVar(&git.Socket, "git-socket", "", "private Git worker socket")
@@ -63,7 +64,7 @@ func main() {
 		log.Fatal(err)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
-	handler, err := catalog.Handler(db, root, addr, catalog.Config{Git: git, Data: *data, Root: *rootDir, Socket: *socket})
+	handler, err := catalog.Handler(db, root, addr, catalog.Config{GitKey: *gitKey, Git: git, Data: *data, Root: *rootDir, Socket: *socket})
 	if err != nil {
 		log.Fatal(err)
 	}

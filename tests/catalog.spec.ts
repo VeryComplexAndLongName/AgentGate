@@ -45,6 +45,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   expect(
     await page.evaluate(() => document.body.scrollWidth),
   ).toBeLessThanOrEqual(360);
+  let savedMode = false;
   let committed = false,
     pushed = false;
   const url = "https://github.com/example/demo.git";
@@ -62,10 +63,11 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
         branch: "test",
         confirm: true,
         url,
-        token: "test-write-token",
+        ...(savedMode ? {} : { token: "test-write-token" }),
         remote: "origin",
         head: "abc1234",
       });
+      if (savedMode) expect(data).not.toHaveProperty("token");
       pushed = true;
     }
     return route.fulfill({
@@ -118,6 +120,70 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     "",
   );
   await modal.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  const gitAccount = page.getByRole("region", { name: "GitHub" });
+  await gitAccount
+    .getByRole("button", { name: "Add GitHub credentials" })
+    .click();
+  await modal.getByLabel("Git username").fill("demo-user");
+  await modal
+    .getByLabel("Access token", { exact: true })
+    .fill("sample-account-token");
+  await modal.getByRole("button", { name: "Save credentials" }).click();
+  await expect(gitAccount.getByText("demo-user")).toBeVisible();
+  await page.reload();
+  const automatic = gitAccount.getByRole("checkbox");
+  await expect(automatic).toBeChecked();
+  await automatic.click();
+  await expect(automatic).not.toBeChecked();
+  await automatic.click();
+  await expect(automatic).toBeChecked();
+  await expect(page.locator("body")).not.toContainText("sample-account-token");
+  await gitAccount
+    .getByRole("button", { name: "Replace GitHub token" })
+    .click();
+  await expect(modal.getByLabel("New access token")).toHaveValue("");
+  await modal.getByLabel("New access token").fill("replacement-test-only");
+  await modal.getByRole("button", { name: "Replace token" }).click();
+  await expect(page.getByText("GitHub credentials saved.")).toBeVisible();
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          if (value !== "replacement-test-only")
+            throw new Error("incorrect test value");
+        },
+      },
+    }),
+  );
+  await gitAccount.getByRole("button", { name: "Copy GitHub token" }).click();
+  await modal.getByLabel("AgentGate owner password").fill("testing-ui-owner");
+  await modal.getByRole("button", { name: "Copy token" }).click();
+  await expect(page.getByText(/token copied to the clipboard/)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: test.info().outputPath("settings.png") });
+  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await page.getByRole("button", { name: "Clone repository" }).click();
+  await expect(modal.getByText(/Using saved GitHub/)).toBeVisible();
+  await modal.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Git in web" }).click();
+  await modal.getByRole("button", { name: "Sync", exact: true }).click();
+  await expect(modal.getByText(/Using saved GitHub/)).toBeVisible();
+  savedMode = true;
+  pushed = false;
+  page.once("dialog", (d) => d.accept());
+  await modal.getByRole("button", { name: "Push", exact: true }).click();
+  await expect.poll(() => pushed).toBe(true);
+  await modal.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await gitAccount
+    .getByRole("button", { name: "Delete GitHub credentials" })
+    .click();
+  await modal.getByRole("button", { name: "Delete credentials" }).click();
+  await expect(gitAccount.getByText("No token saved")).toBeVisible();
+  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
   await page.getByRole("button", { name: /^Forget / }).click();
   await modal.getByRole("button", { name: "Forget" }).click();
   await expect(page.getByText("No workspaces yet")).toBeVisible();

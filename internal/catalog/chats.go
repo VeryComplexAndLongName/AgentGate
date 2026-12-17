@@ -17,8 +17,8 @@ import (
 )
 
 type Config struct {
-	Git                repository.Config
-	Data, Root, Socket string
+	Git                        repository.Config
+	Data, Root, Socket, GitKey string
 }
 type active struct {
 	id        int64
@@ -27,6 +27,7 @@ type active struct {
 	pending   *codex.Approval
 }
 type chats struct {
+	accounts    *gitAccounts
 	gitBusy     bool
 	clone       cloneStatus
 	db          *sql.DB

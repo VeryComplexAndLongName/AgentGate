@@ -1,0 +1,164 @@
+package catalog
+
+import (
+	"bytes"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
+)
+
+func TestSavedCredentials(t *testing.T) {
+	data, root := t.TempDir(), t.TempDir()
+	file := filepath.Join(data, "test.db")
+	cfg := Config{Data: data, Root: root, Git: repository.Config{Root: root, Gitea: "https://git.example.test"}}
+	db, e := Open(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h, e := Handler(db, fstest.MapFS{}, addr, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b := owner(t, h, data)
+	const settings = "settings/git"
+	const gh = settings + "/github"
+	const gt = settings + "/gitea"
+	const copyBody = `{"origin":"https://github.com","password":"testing-only-123"}`
+	call(t, h, "GET", settings, "", 401)
+	call(t, h, "POST", gh+"/copy", copyBody, 403)
+	b.do("PUT", gh, `{"origin":"https://untrusted.test","token":"fake-github"}`, 400)
+	b.do("PUT", gt, `{"origin":"https://git.example.test","token":"fake-gitea"}`, 400)
+	b.do("PUT", gh, `{"origin":"https://github.com","token":"fake-github","username":"dev"}`, 204)
+	b.do("PUT", gt, `{"origin":"https://git.example.test","token":"fake-gitea","username":"other"}`, 204)
+	b.do("POST", gh+"/copy", `{"origin":"https://github.com","password":"bad"}`, 403)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, e := os.ReadFile(file)
+	if e != nil || bytes.Contains(raw, []byte("fake-")) {
+		t.Fatal("secret found in database or database missing")
+	}
+	db, e = Open(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	b.h, e = Handler(db, fstest.MapFS{}, addr, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	meta := b.do("GET", settings, "", 200)
+	if strings.Contains(meta, "fake-") || strings.Contains(meta, "token") || !strings.Contains(meta, "dev") {
+		t.Fatal("bad metadata")
+	}
+	if !strings.Contains(b.do("POST", gh+"/copy", copyBody, 200), "fake-github") {
+		t.Fatal("copy after restart")
+	}
+	b.do("PUT", gh, `{"origin":"https://github.com","token":"new-test-token"}`, 204)
+	if !strings.Contains(b.do("POST", gh+"/copy", copyBody, 200), "new-test-token") {
+		t.Fatal("replacement")
+	}
+	accounts := gitAccounts{db: db, cfg: cfg}
+	check := func(source, override, want string, ok bool) {
+		t.Helper()
+		r := repository.Request{Source: source, Token: override}
+		if err := accounts.apply(&r); (err == nil) != ok || r.Token != want {
+			t.Fatal("credential selection mismatch")
+		}
+	}
+	const github = "https://github.com/team/demo"
+	check(github, "", "new-test-token", true)
+	check(github, "one-time", "one-time", true)
+	check(github, "", "new-test-token", true)
+	check("https://git.example.test/team/demo", "", "fake-gitea", true)
+	check("https://github.com.invalid/team/demo", "", "", false)
+	check("https://github.com@untrusted.test/team/demo", "", "", false)
+	b.do("PATCH", gh, `{"origin":"https://github.com","automatic":false}`, 204)
+	check(github, "", "", true)
+	b.do("PATCH", gh, `{"origin":"https://github.com","automatic":true}`, 204)
+	check(github, "", "new-test-token", true)
+	accounts.cfg.Git.Gitea = "https://replacement.test"
+	check("https://replacement.test/team/demo", "", "", false)
+	if _, e = db.Exec("UPDATE git_credentials SET encrypted=(SELECT encrypted FROM git_credentials WHERE provider='gitea') WHERE provider='github'"); e != nil {
+		t.Fatal(e)
+	}
+	check(github, "", "", false)
+	b.do("POST", gh+"/copy", copyBody, 409)
+	b.do("DELETE", gh, "", 204)
+	check(github, "", "", true)
+	for range 5 {
+		b.do("POST", gt+"/copy", `{"password":"wrong"}`, 403)
+	}
+	b.do("POST", gt+"/copy", `{"password":"wrong"}`, 429)
+}
+
+func TestTransferCredentials(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "c")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer l.Close()
+	dir, h := testRemote(t, socket)
+	b := owner(t, h, dir)
+	b.do("PUT", "settings/git/github", `{"origin":"https://github.com","token":"test-only-secret","username":"demo"}`, 204)
+	l.(*net.UnixListener).SetDeadline(time.Now().Add(10 * time.Second))
+	jobs := make(chan string, 3)
+	go func() {
+		defer close(jobs)
+		for range 3 {
+			conn, e := l.Accept()
+			if e != nil {
+				return
+			}
+			conn.SetDeadline(time.Now().Add(5 * time.Second))
+			var data struct {
+				Username, Token string
+				Operation       *repository.Operation
+			}
+			if json.NewDecoder(conn).Decode(&data) != nil {
+				conn.Close()
+				return
+			}
+			action := "clone"
+			if data.Operation != nil {
+				action = data.Operation.Action
+				data.Username, data.Token = data.Operation.Username, data.Operation.Token
+				json.NewEncoder(conn).Encode(repository.Result{})
+			} else {
+				os.Mkdir(filepath.Join(dir, "demo"), 0750)
+				json.NewEncoder(conn).Encode("")
+			}
+			conn.Close()
+			if data.Username != "demo" || data.Token != "test-only-secret" {
+				action = "missing credential"
+			}
+			jobs <- action
+		}
+	}()
+	b.do("POST", "clone", `{"source":"https://github.com/org/demo"}`, 202)
+	if <-jobs != "clone" {
+		t.Fatal("clone")
+	}
+	for range 200 {
+		s := b.do("GET", "clone", "", 200)
+		if strings.Contains(s, "completed") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for _, action := range []string{"pull", "push"} {
+		response := b.do("POST", "workspaces/1/git", `{"action":"`+action+`","url":"https://github.com/org/demo.git","confirm":true}`, 200)
+		if strings.Contains(response, "test-only-secret") || <-jobs != action {
+			t.Fatal(action)
+		}
+	}
+
+}
