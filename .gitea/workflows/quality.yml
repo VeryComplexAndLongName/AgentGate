@@ -16,7 +16,7 @@ jobs:
     runs-on: hppmcp-pr
     timeout-minutes: 25
     container:
-      image: mcr.microsoft.com/playwright:v1.66.0-noble
+      image: localhost/agentgate-ci:pw-1.66.0-py1
     steps:
       - uses: https://github.com/actions/checkout@v4
         with:
