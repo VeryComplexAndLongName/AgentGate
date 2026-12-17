@@ -1,0 +1,145 @@
+.git-button {
+  padding: 6px 9px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.git-dialog {
+  width: min(670px, 94vw);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.git-dialog fieldset {
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.git-dialog .row h2 {
+  flex: 1;
+}
+.git-dialog .row .icon {
+  flex-shrink: 0;
+}
+.git-meta,
+.git-tabs,
+.git-files > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.git-meta {
+  margin-top: 8px;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+.git-tabs {
+  margin: 18px 0 14px;
+  flex-wrap: wrap;
+}
+.git-tabs button {
+  font-weight: 500;
+  padding: 6px 10px;
+}
+.git-tabs [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--hero);
+}
+.git-dialog [role] {
+  margin-block: 12px;
+}
+.git-files {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 23dvh;
+  overflow: auto;
+}
+.git-files > div {
+  padding: 4px 10px;
+}
+.git-files > div + div {
+  border-top: 1px solid var(--border);
+}
+.git-files input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.git-files code {
+  white-space: pre;
+  color: var(--accent);
+  font-weight: bold;
+}
+.git-files button {
+  padding: 5px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  border: 0;
+  text-align: left;
+}
+.git-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.git-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+  font: inherit;
+  font-weight: 400;
+  color: var(--title);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px;
+}
+.git-dialog details {
+  font: inherit;
+  margin-top: 18px;
+  padding: 0;
+}
+.git-dialog summary {
+  color: var(--accent);
+  font-weight: 600;
+}
+.git-dialog .git-diff {
+  max-height: 27dvh;
+  white-space: pre;
+}
+.git-dialog .actions {
+  margin-top: 14px;
+}
+.git-dialog input {
+  min-width: 0;
+}
+@media (max-width: 780px) {
+  li .git-button {
+    grid-row: 3;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .conversation > .row > select {
+    flex: 1;
+    min-width: 0;
+  }
+  .git-dialog {
+    padding: 14px;
+  }
+  .git-tabs {
+    gap: 4px;
+  }
+  .git-tabs button {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+  .git-pair {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

@@ -27,6 +27,7 @@ type active struct {
 	pending   *codex.Approval
 }
 type chats struct {
+	gitBusy     bool
 	clone       cloneStatus
 	db          *sql.DB
 	cfg         Config
@@ -222,7 +223,7 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 	defer s.accountMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.clone.State == "running" || s.run != nil || s.login != nil {
+	if s.gitBusy || s.clone.State == "running" || s.run != nil || s.login != nil {
 		fail(w, 409, "A task, clone or sign-in is already active.")
 		return
 	}

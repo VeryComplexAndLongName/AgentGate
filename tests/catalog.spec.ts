@@ -45,6 +45,79 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   expect(
     await page.evaluate(() => document.body.scrollWidth),
   ).toBeLessThanOrEqual(360);
+  let committed = false,
+    pushed = false;
+  const url = "https://github.com/example/demo.git";
+  await page.route("**/api/v1/workspaces/*/git", (route) => {
+    const data = route.request().postDataJSON();
+    if (data.action === "diff")
+      return route.fulfill({ json: { diff: "+updated line" } });
+    if (data.action === "commit") {
+      expect(data.paths).toEqual(["selected.txt"]);
+      expect(data.name).toBe("Test author");
+      committed = true;
+    }
+    if (data.action === "push") {
+      expect(data).toMatchObject({
+        branch: "test",
+        confirm: true,
+        url,
+        token: "test-write-token",
+        remote: "origin",
+        head: "abc1234",
+      });
+      pushed = true;
+    }
+    return route.fulfill({
+      json: {
+        branch: "test",
+        branches: ["main", "test"],
+        head: committed ? "abc1234" : "abc1111",
+        files: [
+          ...(committed ? [] : [{ path: "selected.txt", code: " M" }]),
+          { path: "untouched", code: "A " },
+        ],
+        remotes: [
+          {
+            name: "origin",
+            url,
+            known: true,
+            ahead: committed ? 1 : 0,
+            behind: 0,
+          },
+        ],
+        notice: pushed ? "Push completed." : "",
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Git in web" }).click();
+  await modal
+    .getByRole("button", { name: "selected.txt", exact: true })
+    .click();
+  await expect(modal.getByText("+updated line")).toBeVisible();
+  await modal.getByRole("checkbox", { name: "Include selected.txt" }).check();
+  await modal.getByLabel("Author name").fill("Test author");
+  await modal.getByLabel("Author email").fill("author@example.test");
+  await modal.getByLabel("Commit message").fill("Update file");
+  await page.screenshot({ path: test.info().outputPath("git-mobile.png") });
+  await modal.getByRole("button", { name: /^Commit selected/ }).click();
+  await expect(modal.getByRole("button", { name: "Pull" })).toBeDisabled();
+  await modal
+    .getByLabel("Access token", { exact: true })
+    .fill("test-write-token");
+  page.once("dialog", async (d) => {
+    expect(d.message()).toContain(url);
+    await d.dismiss();
+  });
+  await modal.getByRole("button", { name: "Push", exact: true }).click();
+  expect(pushed).toBe(false);
+  page.once("dialog", (d) => d.accept());
+  await modal.getByRole("button", { name: "Push", exact: true }).click();
+  await expect(modal.getByText("Push completed.")).toBeVisible();
+  await expect(modal.getByLabel("Access token", { exact: true })).toHaveValue(
+    "",
+  );
+  await modal.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: /^Forget / }).click();
   await modal.getByRole("button", { name: "Forget" }).click();
   await expect(page.getByText("No workspaces yet")).toBeVisible();
@@ -150,6 +223,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     return route.fulfill({ status: 204 });
   });
   await page.getByRole("link", { name: /^Chat in/ }).click();
+  await page.getByRole("button", { name: "Git in web" }).click();
+  await expect(modal.getByText("untouched")).toBeVisible();
+  await modal.getByRole("button", { name: "Close" }).click();
   const input = page.getByLabel("Message", { exact: true });
   await input.fill("Run");
   await input.press("Shift+Enter");
