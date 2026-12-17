@@ -27,3 +27,24 @@ ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:8787:
 ## Maintenance
 
 Check free disk space, SQLite size, provider session logs, tool caches and pending work. Avoid restarting during an active turn. Stop the service and both sockets before backing up. Check that worker instances have exited. Save the previous binary, units, project contents, application data and worker state separately with encryption and restricted access. Never put backups in Git. For rollback, stop both services, restore matching binaries, units and data with original permissions, reload systemd and start again. Review project changes independently before restoring any files. Verify health, owner access and chat history before resuming work.
+
+## Git credential key
+
+Configure the web service before saving the first Git account. Generate a 32-byte random key once as root. Keep a separate protected backup. Do not mount the key in the Git or coding worker.
+
+```sh
+install -d /etc/agentgate
+(umask 077; set -C; head -c 32 /dev/urandom > /etc/agentgate/git.key)
+systemctl edit agentgate.service
+```
+
+For the supplied unit use the following drop-in. Preserve custom ExecStart flags if present.
+
+```ini
+[Service]
+LoadCredential=git.key:/etc/agentgate/git.key
+ExecStart=
+ExecStart=/opt/agentgate/agentgate -data /var/lib/agentgate -root /srv/agentgate/projects -codex-socket /run/agentgate-codex.sock -git-socket /run/agentgate-git.sock $GIT_FLAGS -git-key %d/git.key
+```
+
+Reload systemd and restart the idle service. Without `-git-key`, the server creates `git-credentials.key` inside the private data directory on first save. In that case back up the key separately and restrict access to the directory. To migrate existing credentials, use that same key as the systemd credential. A missing or incorrect key prevents decryption. Restore the original key or delete the affected entries, provision a new key and save fresh tokens.

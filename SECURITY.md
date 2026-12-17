@@ -6,6 +6,8 @@ Only the owner can use the ChatGPT account. Never share credentials, device code
 
 SQLite contains salted password hashes, session digests, paths, prompts, command output, decisions, replies and diffs. The CLI separately retains credentials and session data. Protect backups and keep them outside the project root. Interrupted tasks may have modified files. Check status and diffs before retrying.
 
+Only the owner can manage Git accounts. Saved usernames and tokens are encrypted with AES-256-GCM and bound to the provider and configured origin. Protect the server and key separately from database backups. A server compromise can expose credentials. The copy endpoint requires the current owner password and returns the token to the browser. Clipboard managers and synchronized clipboard history may retain it. Delete removes the active record. Revoke compromised or unused tokens at the provider, including tokens in old backups.
+
 Report security problems privately to the maintainer. Omit credentials, project contents, account identifiers and database files. Do not include secrets in public issues or screenshots.
 
 Git commands run under the worker identity. Use dedicated, short-lived, repository-scoped tokens. Git authorization is sent only to the selected configured endpoint through the process environment. The optional Gitea relay requires mutual TLS and explicit push enablement. If its configured LAN origin uses HTTP, the final hop carries credentials in cleartext. Prefer HTTPS. Review the selected remote and local history before each push. Never use a private repository's history to seed a public project without checking its contents.

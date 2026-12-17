@@ -7,7 +7,7 @@ Run personal development on a server with private access.
 ## Requirements
 
 ### Requirement: Private Linux deployment
-The deployment SHALL keep the UI on loopback behind SSH and SHALL separate provider credentials from the web service database.
+The deployment SHALL keep the UI on loopback behind SSH and SHALL separate agent login credentials and the Git encryption key from the web service database.
 
 #### Scenario: Worker activation
 - **WHEN** AgentGate opens its private socket
