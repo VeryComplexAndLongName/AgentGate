@@ -1,15 +1,18 @@
 openapi: 3.1.0
 info:
   title: AgentGate Workbench
-  version: 0.1.0-preview
+  version: 0.2.0-preview
 servers:
   - url: /api/v1
+security:
+  - session: []
 paths:
   /health:
     get:
       operationId: health
+      security: []
       responses:
-        '200':
+        "200":
           description: Server platform and database readiness
           content:
             application/json:
@@ -20,13 +23,13 @@ paths:
                   status: { const: ok }
                   platform: { type: string }
                   arch: { type: string }
-        default: { $ref: '#/components/responses/Error' }
+        default: { $ref: "#/components/responses/Error" }
   /agents:
     get:
       operationId: agents
       responses:
-        '200':
-          description: CLI discovery on the server PATH
+        "200":
+          description: CLI discovery on PATH or configured worker
           content:
             application/json:
               schema:
@@ -35,52 +38,808 @@ paths:
                   type: object
                   required: [id, name, available]
                   properties:
-                    id: { $ref: '#/components/schemas/Agent' }
+                    id: { $ref: "#/components/schemas/Agent" }
                     name: { type: string }
                     available: { type: boolean }
-        default: { $ref: '#/components/responses/Error' }
+        default: { $ref: "#/components/responses/Error" }
   /workspaces:
     get:
       operationId: listWorkspaces
       responses:
-        '200':
+        "200":
           description: Newest registration first
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: '#/components/schemas/Workspace' }
-        default: { $ref: '#/components/responses/Error' }
+                items: { $ref: "#/components/schemas/Workspace" }
+        default: { $ref: "#/components/responses/Error" }
     post:
       operationId: addWorkspace
+      security: [{ session: [], writeHeader: [] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/Registration' }
+            schema: { $ref: "#/components/schemas/Registration" }
       responses:
-        '201':
+        "201":
           description: Registered
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Workspace' }
-        '400': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
-        default: { $ref: '#/components/responses/Error' }
+              schema: { $ref: "#/components/schemas/Workspace" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /workspaces/{id}:
     delete:
       operationId: forgetWorkspace
+      security: [{ session: [], writeHeader: [] }]
       parameters:
         - name: id
           in: path
           required: true
           schema: { type: integer, minimum: 1 }
       responses:
-        '204': { description: Registration removed. Files unchanged. }
-        '404': { $ref: '#/components/responses/Error' }
-        default: { $ref: '#/components/responses/Error' }
+        "204": { description: Registration removed. Files unchanged. }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/me:
+    {
+      "get":
+        {
+          "operationId": "sessionInfo",
+          "security": [],
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Current user or initial setup status",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema":
+                            {
+                              "type": "object",
+                              "properties":
+                                {
+                                  "user":
+                                    { "$ref": "#/components/schemas/User" },
+                                  "setup": { "type": "boolean" },
+                                },
+                              "required": [],
+                            },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /auth/setup:
+    {
+      "post":
+        {
+          "operationId": "setupOwner",
+          "security": [{ "writeHeader": [] }],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    {
+                      "schema":
+                        {
+                          "type": "object",
+                          "properties":
+                            {
+                              "name": { "type": "string" },
+                              "password": { "type": "string" },
+                              "code": { "type": "string" },
+                            },
+                          "required": ["name", "password", "code"],
+                        },
+                    },
+                },
+            },
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Enroll the sole owner and issue cookie",
+                  "content":
+                    {
+                      "application/json":
+                        { "schema": { "$ref": "#/components/schemas/User" } },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /auth/login:
+    {
+      "post":
+        {
+          "operationId": "login",
+          "security": [{ "writeHeader": [] }],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    {
+                      "schema": { "$ref": "#/components/schemas/Credentials" },
+                    },
+                },
+            },
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Issue session cookie",
+                  "content":
+                    {
+                      "application/json":
+                        { "schema": { "$ref": "#/components/schemas/User" } },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /auth/logout:
+    {
+      "post":
+        {
+          "operationId": "logout",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "responses":
+            {
+              "204": { "description": "Revoke this session" },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /auth/password:
+    {
+      "post":
+        {
+          "operationId": "password",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    {
+                      "schema":
+                        {
+                          "type": "object",
+                          "properties":
+                            {
+                              "current": { "type": "string" },
+                              "password": { "type": "string" },
+                            },
+                          "required": ["current", "password"],
+                        },
+                    },
+                },
+            },
+          "responses":
+            {
+              "204": { "description": "Replace password and revoke sessions" },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /users:
+    {
+      "get":
+        {
+          "operationId": "listUsers",
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Owner and viewers",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema":
+                            {
+                              "type": "array",
+                              "items": { "$ref": "#/components/schemas/User" },
+                            },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+      "post":
+        {
+          "operationId": "createViewer",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    {
+                      "schema": { "$ref": "#/components/schemas/Credentials" },
+                    },
+                },
+            },
+          "responses":
+            {
+              "201":
+                {
+                  "description": "Viewer created",
+                  "content":
+                    {
+                      "application/json":
+                        { "schema": { "$ref": "#/components/schemas/User" } },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /users/{id}:
+    {
+      "patch":
+        {
+          "operationId": "updateViewer",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "parameters":
+            [
+              {
+                "name": "id",
+                "in": "path",
+                "required": true,
+                "schema": { "type": "integer", "minimum": 1 },
+              },
+            ],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    {
+                      "schema":
+                        {
+                          "type": "object",
+                          "properties":
+                            {
+                              "disabled": { "type": "boolean" },
+                              "password": { "type": "string" },
+                            },
+                          "required": [],
+                        },
+                    },
+                },
+            },
+          "responses":
+            {
+              "204":
+                {
+                  "description": "Reset password or access and invalidate sessions",
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+      "delete":
+        {
+          "operationId": "deleteViewer",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "parameters":
+            [
+              {
+                "name": "id",
+                "in": "path",
+                "required": true,
+                "schema": { "type": "integer", "minimum": 1 },
+              },
+            ],
+          "responses":
+            {
+              "204": { "description": "Remove viewer" },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /folders:
+    {
+      "get":
+        {
+          "operationId": "listFolders",
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Server workspace candidates",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema":
+                            {
+                              "type": "object",
+                              "properties":
+                                {
+                                  "root": { "type": "string" },
+                                  "folders":
+                                    {
+                                      "type": "array",
+                                      "items": { "type": "string" },
+                                    },
+                                },
+                              "required": ["root", "folders"],
+                            },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /codex:
+    {
+      "get":
+        {
+          "operationId": "providerStatus",
+          "responses":
+            {
+              "200":
+                {
+                  "description": "ChatGPT connection or pending device challenge",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema": { "$ref": "#/components/schemas/Provider" },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /codex/login:
+    {
+      "post":
+        {
+          "operationId": "connectChatGPT",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Start device challenge or return active connection",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema": { "$ref": "#/components/schemas/Provider" },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /codex/logout:
+    {
+      "post":
+        {
+          "operationId": "disconnectChatGPT",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "responses":
+            {
+              "204": { "description": "Disconnect or cancel login" },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /chats:
+    {
+      "get":
+        {
+          "operationId": "listChats",
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Newest conversations first",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema":
+                            {
+                              "type": "array",
+                              "items": { "$ref": "#/components/schemas/Chat" },
+                            },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+      "post":
+        {
+          "operationId": "startChat",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    {
+                      "schema":
+                        {
+                          "allOf":
+                            [
+                              { "$ref": "#/components/schemas/Message" },
+                              {
+                                "type": "object",
+                                "properties":
+                                  {
+                                    "workspace":
+                                      { "type": "integer", "minimum": 1 },
+                                  },
+                                "required": ["workspace"],
+                              },
+                            ],
+                        },
+                    },
+                },
+            },
+          "responses":
+            {
+              "202":
+                {
+                  "description": "New turn accepted",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema":
+                            {
+                              "type": "object",
+                              "properties":
+                                { "id": { "type": "integer", "minimum": 1 } },
+                              "required": ["id"],
+                            },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /chats/{id}/messages:
+    {
+      "post":
+        {
+          "operationId": "continueChat",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "parameters":
+            [
+              {
+                "name": "id",
+                "in": "path",
+                "required": true,
+                "schema": { "type": "integer", "minimum": 1 },
+              },
+            ],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    { "schema": { "$ref": "#/components/schemas/Message" } },
+                },
+            },
+          "responses":
+            {
+              "202":
+                {
+                  "description": "Turn accepted",
+                  "content":
+                    {
+                      "application/json":
+                        {
+                          "schema":
+                            {
+                              "type": "object",
+                              "properties":
+                                { "id": { "type": "integer", "minimum": 1 } },
+                              "required": ["id"],
+                            },
+                        },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /chats/{id}/events:
+    {
+      "get":
+        {
+          "operationId": "chatEvents",
+          "parameters":
+            [
+              {
+                "name": "id",
+                "in": "path",
+                "required": true,
+                "schema": { "type": "integer", "minimum": 1 },
+              },
+              {
+                "name": "after",
+                "in": "query",
+                "schema": { "type": "integer", "minimum": 0 },
+              },
+            ],
+          "responses":
+            {
+              "200":
+                {
+                  "description": "Up to 100 events after cursor, plus current approval and state",
+                  "content":
+                    {
+                      "application/json":
+                        { "schema": { "$ref": "#/components/schemas/Feed" } },
+                    },
+                },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /chats/{id}/decision:
+    {
+      "post":
+        {
+          "operationId": "answerCodex",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "parameters":
+            [
+              {
+                "name": "id",
+                "in": "path",
+                "required": true,
+                "schema": { "type": "integer", "minimum": 1 },
+              },
+            ],
+          "requestBody":
+            {
+              "required": true,
+              "content":
+                {
+                  "application/json":
+                    {
+                      "schema":
+                        {
+                          "type": "object",
+                          "properties":
+                            {
+                              "id": { "type": "string" },
+                              "accept": { "type": "boolean" },
+                              "answer": { "type": "string" },
+                            },
+                          "required": ["id"],
+                        },
+                    },
+                },
+            },
+          "responses":
+            {
+              "204": { "description": "Decision queued" },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
+  /chats/{id}/interrupt:
+    {
+      "post":
+        {
+          "operationId": "interruptTurn",
+          "security": [{ "session": [], "writeHeader": [] }],
+          "parameters":
+            [
+              {
+                "name": "id",
+                "in": "path",
+                "required": true,
+                "schema": { "type": "integer", "minimum": 1 },
+              },
+            ],
+          "responses":
+            {
+              "204": { "description": "Interrupt requested" },
+              "default": { "$ref": "#/components/responses/Error" },
+            },
+        },
+    }
 components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: agentgate_session }
+    writeHeader:
+      {
+        type: apiKey,
+        in: header,
+        name: X-AgentGate,
+        description: Send the value 1 on writes,
+      }
   schemas:
+    User:
+      {
+        "type": "object",
+        "properties":
+          {
+            "id": { "type": "integer", "minimum": 1 },
+            "name": { "type": "string" },
+            "owner": { "type": "boolean" },
+            "disabled": { "type": "boolean" },
+          },
+        "required": ["id", "name", "owner", "disabled"],
+      }
+    Credentials:
+      {
+        "type": "object",
+        "properties":
+          {
+            "name": { "type": "string" },
+            "password": { "type": "string", "minLength": 12 },
+          },
+        "required": ["name", "password"],
+      }
+    Message:
+      {
+        "type": "object",
+        "properties":
+          {
+            "message": { "type": "string" },
+            "model": { "type": "string" },
+            "effort": { "type": "string" },
+          },
+        "required": ["message"],
+      }
+    Chat:
+      {
+        "type": "object",
+        "properties":
+          {
+            "id": { "type": "integer", "minimum": 1 },
+            "title": { "type": "string" },
+            "workspace": { "type": "integer", "minimum": 1 },
+            "model": { "type": "string" },
+            "effort": { "type": "string" },
+            "status":
+              { "enum": ["running", "completed", "interrupted", "failed"] },
+            "updated": { "type": "integer", "minimum": 1 },
+          },
+        "required":
+          ["id", "title", "workspace", "model", "effort", "status", "updated"],
+      }
+    Provider:
+      {
+        "type": "object",
+        "properties":
+          {
+            "account":
+              {
+                "type": "object",
+                "properties":
+                  {
+                    "type": { "type": "string" },
+                    "planType": { "type": "string" },
+                  },
+                "required": ["type", "planType"],
+              },
+            "models":
+              {
+                "type": "array",
+                "items":
+                  {
+                    "type": "object",
+                    "properties":
+                      {
+                        "model": { "type": "string" },
+                        "displayName": { "type": "string" },
+                        "isDefault": { "type": "boolean" },
+                        "defaultReasoningEffort": { "type": "string" },
+                        "supportedReasoningEfforts":
+                          {
+                            "type": "array",
+                            "items":
+                              {
+                                "type": "object",
+                                "properties":
+                                  { "reasoningEffort": { "type": "string" } },
+                                "required": ["reasoningEffort"],
+                              },
+                          },
+                      },
+                    "required":
+                      [
+                        "model",
+                        "displayName",
+                        "isDefault",
+                        "defaultReasoningEffort",
+                        "supportedReasoningEfforts",
+                      ],
+                  },
+              },
+            "device":
+              {
+                "type": "object",
+                "properties":
+                  {
+                    "loginId": { "type": "string" },
+                    "userCode": { "type": "string" },
+                    "verificationUrl": { "type": "string" },
+                  },
+                "required": ["loginId", "userCode", "verificationUrl"],
+              },
+          },
+        "required": [],
+      }
+    Feed:
+      {
+        "type": "object",
+        "properties":
+          {
+            "events":
+              {
+                "type": "array",
+                "items":
+                  {
+                    "type": "object",
+                    "properties":
+                      {
+                        "id": { "type": "integer", "minimum": 1 },
+                        "kind": { "type": "string" },
+                        "body": { "type": "string" },
+                        "created": { "type": "integer", "minimum": 1 },
+                      },
+                    "required": ["id", "kind", "body", "created"],
+                  },
+              },
+            "more": { "type": "boolean" },
+            "pending":
+              {
+                "oneOf":
+                  [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "properties":
+                        {
+                          "id": { "type": "string" },
+                          "detail": { "type": "string" },
+                          "kind": { "type": "string" },
+                        },
+                      "required": ["id", "detail", "kind"],
+                    },
+                  ],
+              },
+            "status": { "type": "string" },
+          },
+        "required": ["events", "more", "pending", "status"],
+      }
     Agent:
       type: string
       enum: [codex, claude]
@@ -88,11 +847,12 @@ components:
       type: object
       required: [path, agent]
       properties:
-        path: { type: string, description: Absolute directory path on the server }
-        agent: { $ref: '#/components/schemas/Agent' }
+        path:
+          { type: string, description: Absolute directory path on the server }
+        agent: { $ref: "#/components/schemas/Agent" }
     Workspace:
       allOf:
-        - $ref: '#/components/schemas/Registration'
+        - $ref: "#/components/schemas/Registration"
         - type: object
           required: [id]
           properties:

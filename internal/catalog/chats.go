@@ -1,0 +1,373 @@
+package catalog
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
+)
+
+type Config struct {
+	Data, Root, Socket string
+}
+type active struct {
+	id        int64
+	cancel    context.CancelFunc
+	decisions chan codex.Decision
+	pending   *codex.Approval
+}
+type chats struct {
+	db          *sql.DB
+	cfg         Config
+	mu          sync.Mutex
+	run         *active
+	login       *codex.Device
+	loginCancel context.CancelFunc
+	accountMu   sync.Mutex
+}
+
+func (s *chats) valid(path string) bool {
+	if s.cfg.Root == "" {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved != path {
+		return false
+	}
+	rel, err := filepath.Rel(s.cfg.Root, path)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+func (s *chats) routes(m *http.ServeMux) {
+	m.HandleFunc("GET /api/v1/codex", s.provider)
+	m.HandleFunc("POST /api/v1/codex/login", s.provider)
+	m.HandleFunc("POST /api/v1/codex/logout", s.provider)
+	m.HandleFunc("GET /api/v1/folders", s.folders)
+	m.HandleFunc("GET /api/v1/chats", s.list)
+	m.HandleFunc("POST /api/v1/chats", s.start)
+	m.HandleFunc("POST /api/v1/chats/{id}/messages", s.start)
+	m.HandleFunc("GET /api/v1/chats/{id}/events", s.events)
+	m.HandleFunc("POST /api/v1/chats/{id}/interrupt", s.control)
+	m.HandleFunc("POST /api/v1/chats/{id}/decision", s.control)
+}
+func (s *chats) folders(w http.ResponseWriter, r *http.Request) {
+	paths := []string{}
+	if s.cfg.Root != "" {
+		entries, err := os.ReadDir(s.cfg.Root)
+		if err != nil {
+			fail(w, 500, "Cannot list the workspace root.")
+			return
+		}
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			p := filepath.Join(s.cfg.Root, e.Name())
+			if s.valid(p) {
+				paths = append(paths, p)
+			}
+		}
+	}
+	respond(w, 200, codex.Object{"root": s.cfg.Root, "folders": paths})
+}
+func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	if s.cfg.Root == "" {
+		fail(w, 409, "Start AgentGate with -root to enable server coding.")
+		return
+	}
+	s.mu.Lock()
+	login := s.login
+	busy := s.run != nil
+	s.mu.Unlock()
+	if login != nil {
+		if r.URL.Path == "/api/v1/codex/logout" {
+			s.loginCancel()
+			w.WriteHeader(204)
+			return
+		}
+		respond(w, 200, codex.Object{"device": login})
+		return
+	}
+	if busy && r.Method != "GET" {
+		fail(w, 409, "Stop the current task before changing accounts.")
+		return
+	}
+	client, err := codex.Connect(s.cfg.Socket)
+	if err != nil {
+		fail(w, 503, err.Error())
+		return
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			client.Close()
+		}
+	}()
+	if r.URL.Path == "/api/v1/codex/logout" {
+		if err = client.Logout(); err != nil {
+			fail(w, 502, err.Error())
+			return
+		}
+		w.WriteHeader(204)
+		return
+	}
+	acc, err := client.Account()
+	if err != nil {
+		fail(w, 502, err.Error())
+		return
+	}
+	if acc.Type == "chatgpt" {
+		models, err := client.Models()
+		if err != nil {
+			fail(w, 502, err.Error())
+			return
+		}
+		respond(w, 200, codex.Object{"account": acc, "models": models})
+		return
+	}
+	if r.Method == "GET" {
+		respond(w, 200, codex.Object{"account": acc})
+		return
+	}
+	device, err := client.Login()
+	if err != nil {
+		fail(w, 502, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	s.mu.Lock()
+	s.login = &device
+	s.loginCancel = cancel
+	s.mu.Unlock()
+	keep = true
+	go func() {
+		defer cancel()
+		defer client.Close()
+		client.WaitLogin(ctx, device.LoginID)
+		s.mu.Lock()
+		s.login = nil
+		s.mu.Unlock()
+	}()
+	respond(w, 200, codex.Object{"device": device})
+}
+
+type chat struct {
+	ID        int64  `json:"id"`
+	Workspace int64  `json:"workspace"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	Model     string `json:"model"`
+	Effort    string `json:"effort"`
+	Updated   int64  `json:"updated"`
+}
+
+func (s *chats) list(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.Query("SELECT id,workspace,title,status,model,effort,updated FROM chats ORDER BY updated DESC,id DESC")
+	if err != nil {
+		dbError(w)
+		return
+	}
+	defer rows.Close()
+	list := []chat{}
+	for rows.Next() {
+		var c chat
+		if rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.Status, &c.Model, &c.Effort, &c.Updated) != nil {
+			dbError(w)
+			return
+		}
+		list = append(list, c)
+	}
+	if rows.Err() != nil {
+		dbError(w)
+		return
+	}
+	respond(w, 200, list)
+}
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "\n[truncated]"
+}
+func (s *chats) start(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Workspace              int64
+		Message, Model, Effort string
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Message = strings.TrimSpace(in.Message)
+	if in.Message == "" || len(in.Message) > 64000 || len(in.Model) > 128 || len(in.Effort) > 32 || (in.Model == "" && in.Effort != "") {
+		fail(w, 400, "Invalid message, model or effort.")
+		return
+	}
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.run != nil || s.login != nil {
+		fail(w, 409, "A task or sign-in is already active.")
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		dbError(w)
+		return
+	}
+	defer tx.Rollback()
+	var id int64
+	var remote, folder string
+	if r.PathValue("id") != "" {
+		if tx.QueryRow("SELECT id,workspace,remote FROM chats WHERE id=?", r.PathValue("id")).Scan(&id, &in.Workspace, &remote) != nil {
+			fail(w, 404, "Conversation not found.")
+			return
+		}
+	}
+	if tx.QueryRow("SELECT path FROM workspaces WHERE id=? AND agent='codex'", in.Workspace).Scan(&folder) != nil || !s.valid(folder) {
+		fail(w, 400, "Select a registered Codex folder under the configured root.")
+		return
+	}
+	if id == 0 {
+		err = tx.QueryRow("INSERT INTO chats(workspace,title,status,model,effort,updated) VALUES(?,?,'running',?,?,unixepoch()) RETURNING id", in.Workspace, cut(in.Message, 80), in.Model, in.Effort).Scan(&id)
+	} else {
+		_, err = tx.Exec("UPDATE chats SET status='running',model=?,effort=?,updated=unixepoch() WHERE id=?", in.Model, in.Effort, id)
+	}
+	if err != nil {
+		dbError(w)
+		return
+	}
+	if _, err = tx.Exec("INSERT INTO events(chat,kind,body,created) VALUES(?,'user',?,unixepoch())", id, in.Message); err != nil || tx.Commit() != nil {
+		dbError(w)
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &active{id: id, cancel: cancel, decisions: make(chan codex.Decision, 1)}
+	s.run = run
+	req := codex.Request{Remote: remote, Folder: folder, Prompt: in.Message, Model: in.Model, Effort: in.Effort,
+		SaveThread: func(remote string) error {
+			_, err := s.db.Exec("UPDATE chats SET remote=? WHERE id=?", remote, id)
+			return err
+		},
+		Pending: func(a *codex.Approval) { s.mu.Lock(); defer s.mu.Unlock(); run.pending = a },
+		Event: func(kind, body string) error {
+			_, err := s.db.Exec("INSERT INTO events(chat,kind,body,created) VALUES(?,?,?,unixepoch())", id, kind, cut(body, 65536))
+			return err
+		},
+	}
+	go s.execute(ctx, run, req)
+	respond(w, 202, codex.Object{"id": id})
+}
+func (s *chats) execute(ctx context.Context, run *active, req codex.Request) {
+	defer run.cancel()
+	client, err := codex.Connect(s.cfg.Socket)
+	if err == nil {
+		defer client.Close()
+		if s.valid(req.Folder) {
+			err = client.Run(ctx, req, run.decisions)
+		} else {
+			err = errors.New("Workspace changed before start")
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := "completed"
+	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		status = "interrupted"
+	} else if err != nil {
+		status = "failed"
+		_ = req.Event("error", err.Error())
+	}
+	_, _ = s.db.Exec("UPDATE chats SET status=?,updated=unixepoch() WHERE id=?", status, run.id)
+	s.run = nil
+}
+
+type event struct {
+	ID      int64  `json:"id"`
+	Kind    string `json:"kind"`
+	Body    string `json:"body"`
+	Created int64  `json:"created"`
+}
+
+func (s *chats) events(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	var pending *codex.Approval
+	s.mu.Lock()
+	if s.run != nil && s.run.id == id {
+		pending = s.run.pending
+	}
+	s.mu.Unlock()
+	var status string
+	if s.db.QueryRow("SELECT status FROM chats WHERE id=?", id).Scan(&status) != nil {
+		fail(w, 404, "Conversation not found.")
+		return
+	}
+	rows, err := s.db.Query("SELECT id,kind,body,created FROM events WHERE chat=? AND id>? ORDER BY id LIMIT 100", id, after)
+	if err != nil {
+		dbError(w)
+		return
+	}
+	defer rows.Close()
+	events := []event{}
+	for rows.Next() {
+		var e event
+		if rows.Scan(&e.ID, &e.Kind, &e.Body, &e.Created) != nil {
+			dbError(w)
+			return
+		}
+		events = append(events, e)
+	}
+	if rows.Err() != nil {
+		dbError(w)
+		return
+	}
+	respond(w, 200, codex.Object{"events": events, "pending": pending, "status": status, "more": len(events) == 100})
+}
+func (s *chats) control(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var decision codex.Decision
+	stop := strings.HasSuffix(r.URL.Path, "/interrupt")
+	if !stop && !decode(w, r, &decision) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.run == nil || s.run.id != id {
+		fail(w, 409, "No active turn.")
+		return
+	}
+	if stop {
+		s.run.cancel()
+		w.WriteHeader(204)
+		return
+	}
+	if s.run.pending == nil || s.run.pending.ID != decision.ID {
+		fail(w, 409, "Request no longer pending.")
+		return
+	}
+	if s.run.pending.Kind == "question" && strings.TrimSpace(decision.Answer) == "" {
+		fail(w, 400, "An answer is required.")
+		return
+	}
+	select {
+	case s.run.decisions <- decision:
+		s.run.pending = nil
+		w.WriteHeader(204)
+	default:
+		fail(w, 409, "Decision already submitted.")
+	}
+}

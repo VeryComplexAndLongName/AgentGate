@@ -1,0 +1,23 @@
+[Unit]
+Description=AgentGate Codex worker
+
+[Service]
+User=agworker
+Group=agworker
+WorkingDirectory=/var/lib/agworker
+Environment=SHELL=/bin/bash HOME=/var/lib/agworker CODEX_HOME=/var/lib/agworker/.codex PATH=/opt/agentgate/codex/bin-root/bin:/opt/agentgate/codex/bin-root/codex-path:/opt/agentgate/node/bin:/opt/agentgate/go/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/agentgate/codex/bin-root/bin/codex app-server --listen stdio:// -c 'forced_login_method="chatgpt"' -c 'model_provider="openai"'
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+UMask=0027
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=yes
+NoNewPrivileges=true
+InaccessiblePaths=/var/lib/agentgate
+ReadWritePaths=/var/lib/agworker /srv/agentgate/projects
+TasksMax=256
+MemoryMax=2G
+CPUQuota=75%
+KillMode=control-group
