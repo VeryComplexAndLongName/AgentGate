@@ -1,5 +1,7 @@
 # AgentGate Workbench
 
+![AgentGate - Git branches passing through two blue arches](docs/agentgate-cover.jpg)
+
 Use your browser to work on repositories stored on a personal development server. Chat with Codex or DeepSeek, select a model and reasoning effort, inspect commands and diffs, respond to approval requests and return to long tasks from another device.
 
 **Personal preview.** One owner can use Codex via ChatGPT sign-in. Optional [DeepSeek setup](docs/linux.md#deepseek-coding-worker) uses a separately billed API key. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
