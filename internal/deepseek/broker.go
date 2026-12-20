@@ -2,10 +2,12 @@
 package deepseek
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -20,9 +22,8 @@ func nonce() string {
 	return hex.EncodeToString(buf[:])
 }
 
-// Give dsh a temporary capability. The persistent key never reaches the worker,
-// repository commands, URLs or ACP session logs.
-func broker(ctx context.Context, key, ticket string, client *http.Client) http.Handler {
+// Only the broker knows the provider key. The optional preview is never durable.
+func broker(ctx context.Context, key, ticket string, client *http.Client, preview func(string)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ctx.Err() != nil || r.Method != "POST" || r.URL.Path != "/anthropic/v1/messages" || r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("x-api-key")), []byte(ticket)) != 1 {
 			w.WriteHeader(403)
@@ -55,9 +56,13 @@ func broker(ctx context.Context, key, ticket string, client *http.Client) http.H
 		}
 		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 		buf := make([]byte, 16384)
+		stream := answerStream{emit: preview}
 		for {
 			n, e := resp.Body.Read(buf)
 			if n > 0 {
+				if preview != nil {
+					stream.observe(buf[:n])
+				}
 				if _, err = w.Write(buf[:n]); err != nil {
 					return
 				}
@@ -69,14 +74,57 @@ func broker(ctx context.Context, key, ticket string, client *http.Client) http.H
 		}
 	})
 }
-func serve(ctx context.Context, key string) (string, func(), error) {
+
+// dsh's ACP bridge publishes committed blocks. Observe the visible text at
+// the provider boundary for an ephemeral preview. Only ACP persists messages.
+type answerStream struct {
+	line []byte
+	emit func(string)
+	skip bool
+}
+
+func (s *answerStream) observe(b []byte) {
+	for len(b) > 0 {
+		part, rest, done := bytes.Cut(b, []byte{'\n'})
+		if len(s.line)+len(part) > 256<<10 {
+			s.skip = true
+		}
+		if !s.skip {
+			s.line = append(s.line, part...)
+		}
+		if !done {
+			return
+		}
+		if !s.skip {
+			if data, ok := bytes.CutPrefix(s.line, []byte("data:")); ok {
+				var e struct {
+					Type  string
+					Delta struct{ Type, Text string }
+				}
+				if json.Unmarshal(data, &e) == nil {
+					if e.Type == "message_start" {
+						s.emit("")
+					}
+					if e.Type == "content_block_delta" && e.Delta.Type == "text_delta" && e.Delta.Text != "" {
+						s.emit(e.Delta.Text)
+					}
+				}
+			}
+		}
+		s.line = s.line[:0]
+		s.skip = false
+		b = rest
+	}
+}
+
+func serve(ctx context.Context, key string, preview func(string)) (string, func(), error) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
 	}
 	ticket := nonce()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384, Handler: broker(ctx, key, ticket, client)}
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384, Handler: broker(ctx, key, ticket, client, preview)}
 	go server.Serve(l)
 	return l.Addr().String() + " " + ticket + "\n", func() { server.Close() }, nil
 }

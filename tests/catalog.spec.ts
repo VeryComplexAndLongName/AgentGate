@@ -4,7 +4,14 @@ import { test, expect } from "@playwright/test";
 test("save, reopen and forget a directory on desktop and mobile", async ({
   page,
 }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
+  // Password hashing can take longer than a UI assertion on a busy runner.
+  const passwordResponse = (path: string) =>
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        new URL(r.url()).pathname === "/api/v1/" + path,
+    );
   await page.goto("/");
   await page
     .getByLabel("Setup code")
@@ -16,7 +23,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     );
   await page.getByLabel("Username").fill("owner");
   await page.getByLabel("New password").fill("testing-ui-owner");
+  const setup = passwordResponse("auth/setup");
   await page.getByRole("button", { name: "Create owner account" }).click();
+  expect((await setup).ok()).toBe(true);
   await expect(page.getByText("No workspaces yet")).toBeVisible();
   await page.getByRole("button", { name: "Clone repository" }).click();
   const clone = page.getByRole("dialog");
@@ -216,7 +225,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   );
   await gitAccount.getByRole("button", { name: "Copy GitHub token" }).click();
   await modal.getByLabel("AgentGate owner password").fill("testing-ui-owner");
+  const copied = passwordResponse("settings/git/github/copy");
   await modal.getByRole("button", { name: "Copy token" }).click();
+  expect((await copied).ok()).toBe(true);
   await expect(page.getByText(/token copied to the clipboard/)).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth),
@@ -255,7 +266,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("link", { name: "Users" }).click();
   await page.getByLabel("Username").fill("reader");
   await page.getByLabel("New password").fill("temporary-test-reader");
+  const created = passwordResponse("users");
   await page.getByRole("button", { name: "Add viewer" }).click();
+  expect((await created).ok()).toBe(true);
   await page.getByRole("button", { name: "Disable reader" }).click();
   await expect(page.getByText("Disabled")).toBeVisible();
   await page.getByRole("link", { name: "Workspaces", exact: true }).click();

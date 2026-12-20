@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	chatagent "github.com/VeryComplexAndLongName/AgentGate/internal/agent"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
@@ -22,10 +23,13 @@ type Config struct {
 	Data, Root, Socket, DeepSocket, GitKey string
 }
 type active struct {
-	id        int64
-	cancel    context.CancelFunc
-	decisions chan codex.Decision
-	pending   *codex.Approval
+	id          int64
+	cancel      context.CancelFunc
+	decisions   chan chatagent.Decision
+	pending     *chatagent.Approval
+	gitPending  *chatagent.Approval
+	gitDecision chan bool
+	preview     strings.Builder
 }
 type chats struct {
 	accounts    *gitAccounts
@@ -292,15 +296,30 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &active{id: id, cancel: cancel, decisions: make(chan codex.Decision, 1)}
+	run := &active{id: id, cancel: cancel, decisions: make(chan chatagent.Decision, 1)}
 	s.run = run
-	req := codex.Request{Remote: remote, Folder: folder, Prompt: in.Message, Model: in.Model, Effort: in.Effort,
+	req := chatagent.Request{Remote: remote, Folder: folder, Prompt: in.Message, Model: in.Model, Effort: in.Effort,
 		SaveThread: func(remote string) error {
 			_, err := s.db.Exec("UPDATE chats SET remote=? WHERE id=?", remote, id)
 			return err
 		},
-		Pending: func(a *codex.Approval) { s.mu.Lock(); defer s.mu.Unlock(); run.pending = a },
+		Pending: func(a *chatagent.Approval) { s.mu.Lock(); defer s.mu.Unlock(); run.pending = a },
+		Preview: func(fragment string) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if fragment == "" {
+				run.preview.Reset()
+			} else if run.preview.Len() < 65536 {
+				run.preview.WriteString(fragment)
+			}
+		},
+		FileDiff: func(path string) string { return s.fileDiff(folder, path) },
 		Event: func(kind, body string) error {
+			if kind == "delta" || kind == "assistant" {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				run.preview.Reset()
+			}
 			_, err := s.db.Exec("INSERT INTO events(chat,kind,body,created) VALUES(?,?,?,unixepoch())", id, kind, cut(body, 65536))
 			return err
 		},
@@ -308,20 +327,23 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 	go s.execute(ctx, run, req, key)
 	respond(w, 202, codex.Object{"id": id})
 }
-func (s *chats) execute(ctx context.Context, run *active, req codex.Request, key string) {
+func (s *chats) execute(ctx context.Context, run *active, req chatagent.Request, key string) {
 	defer run.cancel()
 	var err error
 	if !s.valid(req.Folder) {
 		err = errors.New("Workspace changed before start")
-	} else if key != "" {
-		err = deepseek.Run(ctx, s.cfg.DeepSocket, key, req, run.decisions)
 	} else {
-		var client *codex.Client
-		client, err = codex.Connect(s.cfg.Socket)
-		if err == nil {
-			defer client.Close()
-			err = client.Run(ctx, req, run.decisions)
-		}
+		err = s.withGit(ctx, run, req, func(req chatagent.Request) error {
+			if key != "" {
+				return deepseek.Run(ctx, s.cfg.DeepSocket, key, req, run.decisions)
+			}
+			client, err := codex.Connect(s.cfg.Socket)
+			if err == nil {
+				defer client.Close()
+				err = client.Run(ctx, req, run.decisions)
+			}
+			return err
+		})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -346,41 +368,53 @@ type event struct {
 func (s *chats) events(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	var pending *codex.Approval
-	s.mu.Lock()
-	if s.run != nil && s.run.id == id {
-		pending = s.run.pending
-	}
-	s.mu.Unlock()
-	var status string
-	if s.db.QueryRow("SELECT status FROM chats WHERE id=?", id).Scan(&status) != nil {
+	feed, err := s.readFeed(id, after)
+	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Conversation not found.")
 		return
 	}
-	rows, err := s.db.Query("SELECT id,kind,body,created FROM events WHERE chat=? AND id>? ORDER BY id LIMIT 100", id, after)
 	if err != nil {
 		dbError(w)
 		return
+	}
+	respond(w, 200, feed)
+}
+
+// Take a consistent snapshot so an ACP commit cannot appear together with
+// its temporary preview. Release the lock before writing to the browser.
+func (s *chats) readFeed(id, after int64) (codex.Object, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var pending *chatagent.Approval
+	var preview, status string
+	if s.run != nil && s.run.id == id {
+		pending = s.run.pending
+		preview = s.run.preview.String()
+		if s.run.gitPending != nil {
+			pending = s.run.gitPending
+		}
+	}
+	if err := s.db.QueryRow("SELECT status FROM chats WHERE id=?", id).Scan(&status); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query("SELECT id,kind,body,created FROM events WHERE chat=? AND id>? ORDER BY id LIMIT 100", id, after)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	events := []event{}
 	for rows.Next() {
 		var e event
-		if rows.Scan(&e.ID, &e.Kind, &e.Body, &e.Created) != nil {
-			dbError(w)
-			return
+		if err := rows.Scan(&e.ID, &e.Kind, &e.Body, &e.Created); err != nil {
+			return nil, err
 		}
 		events = append(events, e)
 	}
-	if rows.Err() != nil {
-		dbError(w)
-		return
-	}
-	respond(w, 200, codex.Object{"events": events, "pending": pending, "status": status, "more": len(events) == 100})
+	return codex.Object{"events": events, "pending": pending, "status": status, "more": len(events) == 100, "preview": preview}, rows.Err()
 }
 func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	var decision codex.Decision
+	var decision chatagent.Decision
 	stop := strings.HasSuffix(r.URL.Path, "/interrupt")
 	if !stop && !decode(w, r, &decision) {
 		return
@@ -393,6 +427,12 @@ func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 	}
 	if stop {
 		s.run.cancel()
+		w.WriteHeader(204)
+		return
+	}
+	if a := s.run.gitPending; a != nil && a.ID == decision.ID {
+		s.run.gitPending = nil
+		s.run.gitDecision <- decision.Accept
 		w.WriteHeader(204)
 		return
 	}

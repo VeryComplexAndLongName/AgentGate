@@ -3,7 +3,6 @@ package repository
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -199,7 +198,11 @@ func (cfg Config) local(r Request) error {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
-	args, env, relay := cfg.transport(r)
+	args, env, relay, closeTransport, err := cfg.transport(ctx, r, false)
+	if err != nil {
+		return err
+	}
+	defer closeTransport()
 	cmd := exec.CommandContext(ctx, "git", append(args, "clone", "--quiet", "--no-local", "--no-recurse-submodules", "--template=", "--", r.Source, dest)...)
 	cmd.Dir = cfg.Root
 	cmd.Env = env
@@ -216,25 +219,20 @@ func (cfg Config) local(r Request) error {
 	keep = true
 	return nil
 }
-func (cfg Config) transport(r Request) ([]string, []string, bool) {
+func (cfg Config) transport(ctx context.Context, r Request, push bool) ([]string, []string, bool, func(), error) {
 	args := []string{"-c", "credential.helper=", "-c", "http.followRedirects=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.http.allow=always", "-c", "fetch.fsckObjects=true"}
 	env := []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1"}
 	if root := os.Getenv("SystemRoot"); root != "" {
 		env = append(env, "SystemRoot="+root)
 	}
 	relay := cfg.Relay != "" && strings.HasPrefix(r.Source, cfg.Gitea+"/")
-	if relay {
-		args = append(args, "-c", "url."+cfg.Relay+"/.insteadOf="+cfg.Gitea+"/")
-		env = append(env, "GIT_SSL_CAINFO="+cfg.CA, "GIT_SSL_CERT="+cfg.CA+".crt", "GIT_SSL_KEY="+cfg.CA+".key")
-	}
-	if r.Token != "" {
-		user := r.Username
-		if user == "" {
-			user = "x-access-token"
+	if r.Token != "" || relay {
+		base, closeTransport, err := cfg.gitEndpoint(ctx, r, push, relay)
+		if err != nil {
+			return nil, nil, relay, nil, err
 		}
-		header := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+r.Token))
-		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0="+header)
+		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url."+base+".insteadOf", "GIT_CONFIG_VALUE_0="+r.Source)
+		return args, env, relay, closeTransport, nil
 	}
-
-	return args, env, relay
+	return args, env, relay, func() {}, nil
 }

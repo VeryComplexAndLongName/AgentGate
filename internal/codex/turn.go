@@ -6,31 +6,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/agent"
 	"strings"
 	"time"
 )
 
-type Request struct {
-	Remote, Folder, Prompt, Model, Effort string
-	SaveThread                            func(string) error
-	Event                                 func(kind, body string) error
-	Pending                               func(*Approval)
-}
-type Approval struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Detail string `json:"detail"`
-}
-type Decision struct {
-	ID     string
-	Accept bool
-	Answer string
-}
+type Request = agent.Request
+type Approval = agent.Approval
+type Decision = agent.Decision
 type item struct {
 	ID, Type, Command, Text, Status, AggregatedOutput string
 	Changes                                           []struct{ Path string }
 }
 type update struct {
+	ServerName, Mode, Message string
+	Meta                      struct {
+		Kind string                          `json:"codex_approval_kind"`
+		Args struct{ Action, Remote string } `json:"tool_params"`
+	} `json:"_meta"`
+	Plan                                                           []agent.Step
 	ThreadID, TurnID, Delta, Diff, Command, Reason, Cwd, GrantRoot string
 	Item                                                           item
 	Turn                                                           struct {
@@ -89,6 +83,10 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 	}
 	method := "thread/start"
 	params := Object{"cwd": r.Folder, "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "modelProvider": "openai"}
+	if r.GitURL != "" {
+		params["config"] = Object{"mcp_servers": Object{"agentgate": Object{"url": r.GitURL, "tool_timeout_sec": 300}}}
+		params["developerInstructions"] = agent.GitInstructions
+	}
 	if r.Model != "" {
 		params["model"] = r.Model
 	}
@@ -135,6 +133,7 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 	startTimeout := time.NewTimer(60 * time.Second)
 	defer startTimeout.Stop()
 	var pending json.RawMessage
+	var mcp bool
 	var question, approvalID string
 	var text strings.Builder
 	seen := map[string]bool{}
@@ -148,7 +147,7 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 		text.Reset()
 		return r.Event("delta", s)
 	}
-	clear := func() { pending = nil; question = ""; r.Pending(nil) }
+	clear := func() { pending = nil; question = ""; mcp = false; r.Pending(nil) }
 	defer clear()
 	for {
 		select {
@@ -179,6 +178,12 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 				decision = "accept"
 			}
 			result := Object{"decision": decision}
+			if mcp {
+				result = Object{"action": decision}
+				if d.Accept {
+					result["content"] = Object{}
+				}
+			}
 			if question != "" {
 				result = Object{"answers": Object{question: Object{"answers": []string{d.Answer}}}}
 			}
@@ -233,6 +238,17 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 				}
 				a := &Approval{ID: rand.Text()}
 				switch p.Method {
+				case "mcpServer/elicitation/request":
+					if r.GitURL == "" || v.ServerName != "agentgate" || v.Mode != "form" || v.Meta.Kind != "mcp_tool_call" || !strings.Contains(v.Message, `"workspace_git"`) {
+						_ = c.reject(p.ID)
+						continue
+					}
+					mcp = true
+					a.Kind = "Git tool"
+					a.Detail = "Allow Codex to call workspace_git?\n" + v.Meta.Args.Action + " " + v.Meta.Args.Remote
+					if v.Meta.Args.Action != "check" {
+						a.Detail += "\nReview the branch and commit separately before transfer."
+					}
 				case "item/commandExecution/requestApproval":
 					if v.Command == "" {
 						_ = c.reject(p.ID)
@@ -272,6 +288,8 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 			}
 			var kind, body string
 			switch p.Method {
+			case "turn/plan/updated":
+				kind, body = "plan", agent.Plan(v.Plan)
 			case "turn/started":
 				turnID = v.Turn.ID
 			case "serverRequest/resolved":

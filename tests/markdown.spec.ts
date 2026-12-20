@@ -1,5 +1,96 @@
 import { test, expect } from "@playwright/test";
 
+test("DeepSeek previews, activities, Git confirmation and reload", async ({
+  page,
+}) => {
+  const thread = {
+    id: 3,
+    workspace: 1,
+    provider: "deepseek",
+    model: "deepseek-flash",
+    effort: "high",
+    status: "running",
+    title: "Preview",
+  };
+  const data: Record<string, unknown> = {
+    "auth/me": { user: { name: "owner", owner: true } },
+    "settings/deepseek": { enabled: true, saved: true },
+    codex: { account: { type: "" } },
+    health: { platform: "linux", arch: "amd64" },
+    agents: [],
+    clone: { enabled: false, job: {} },
+    workspaces: [{ id: 1, path: "/projects/app", agent: "codex" }],
+    chats: [thread],
+  };
+  let approved = false;
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url()),
+      path = url.pathname.slice("/api/v1/".length);
+    if (path === "chats/3/decision") {
+      expect(route.request().postDataJSON()).toEqual({
+        id: "one",
+        accept: true,
+      });
+      approved = true;
+      thread.status = "completed";
+      return route.fulfill({ status: 204 });
+    }
+    if (path === "chats/3/events") {
+      const events = [
+        ["user", "Check"],
+        ["plan", "[x] First"],
+        ["command", "git status"],
+        ["output", "completed\nclean"],
+        ["files", "write a.ts"],
+        ["diff", "+const a = 1"],
+        ["git", "pull origin"],
+        ...(approved ? [["delta", "**All done**"]] : []),
+      ]
+        .map(([kind, body], i) => ({ id: i + 1, kind, body, created: 1 }))
+        .filter((e) => e.id > Number(url.searchParams.get("after")));
+      return route.fulfill({
+        json: {
+          status: thread.status,
+          events,
+          preview: approved ? "" : "**All**",
+          pending: approved
+            ? null
+            : { id: "one", kind: "Git transfer", detail: "pull origin / main" },
+        },
+      });
+    }
+    return route.fulfill({ json: data[path] ?? {} });
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#chat/3");
+  await expect(page.locator("article[aria-busy] .markdown strong")).toHaveText(
+    "All",
+  );
+  await expect(page.locator(".activity summary strong")).toHaveText([
+    "Plan",
+    "Command",
+    "Result",
+    "Files",
+    "Changes",
+    "Git",
+  ]);
+  await page.getByText("Changes", { exact: true }).click();
+  await expect(page.locator(".activity-diff .added")).toContainText(
+    "const a = 1",
+  );
+  await page.getByRole("button", { name: /Allow once/i }).click();
+  await expect(page.locator("article:not(.mine) .markdown strong")).toHaveText(
+    "All done",
+  );
+  await expect(page.locator("article[aria-busy]")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("article:not(.mine)")).toHaveCount(1);
+  await expect(page.locator(".activity")).toHaveCount(6);
+  expect(
+    await page.evaluate(() => document.body.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+});
+
 test("format streamed and saved chat messages across window sizes", async ({
   page,
 }) => {
