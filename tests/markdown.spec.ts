@@ -1,0 +1,151 @@
+import { test, expect } from "@playwright/test";
+
+test("format streamed and saved chat messages across window sizes", async ({
+  page,
+}) => {
+  const thread = {
+    id: 7,
+    workspace: 1,
+    title: "Check build",
+    status: "running",
+    model: "test",
+    effort: "low",
+  };
+  const responses: Record<string, unknown> = {
+    "auth/me": { user: { name: "owner", owner: true } },
+    health: { platform: "linux", arch: "amd64" },
+    agents: [],
+    workspaces: [{ id: 1, path: "/projects/demo", agent: "codex" }],
+    chats: [thread],
+    codex: {
+      account: { type: "chatgpt" },
+      models: [
+        {
+          model: "test",
+          displayName: "Test model",
+          defaultReasoningEffort: "low",
+        },
+      ],
+    },
+    "settings/deepseek": { enabled: false },
+  };
+  const wide = "0123456789".repeat(12);
+  const source = [
+    "## Results",
+    "",
+    "**Passed** with `npm test`. [Report](https://example.test/summary)",
+    "",
+    "- First",
+    "  - Nested",
+    "- [x] Done",
+    "",
+    "> All checks passed",
+    "",
+    "| Test | Result |",
+    "| --- | --- |",
+    "| Build | " + wide + " |",
+    "",
+    "```ts",
+    "const v = '<tag>'; // " + wide,
+    "```",
+    "",
+    "[blocked](javascript:alert(1)) ![diagram](/tracking.png) <img src='/beacon'>",
+  ].join("\n");
+  let finished = false;
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice("/api/v1/".length);
+    if (path !== "chats/7/events")
+      return route.fulfill({ json: responses[path] ?? {} });
+    const after = Number(url.searchParams.get("after"));
+    const events = [
+      { id: 1, kind: "user", body: "Check *build*" },
+      { id: 2, kind: "command", body: "echo **literal**" },
+      { id: 3, kind: "delta", body: "**Run" },
+      { id: 4, kind: "delta", body: "ning**" },
+      ...(finished ? [{ id: 5, kind: "assistant", body: source }] : []),
+    ];
+    return route.fulfill({
+      json: {
+        status: thread.status,
+        pending: null,
+        events: events
+          .filter((e) => e.id > after)
+          .map((e) => ({ ...e, created: 1 })),
+      },
+    });
+  });
+  await page.goto("/#chat/7");
+  const reply = page.locator("article:not(.mine) .markdown");
+  await expect(page.locator(".mine em")).toHaveText("build");
+  await expect(page.locator(".transcript details pre")).toHaveText(
+    "echo **literal**",
+  );
+  await expect(reply.locator("strong")).toHaveText("Running");
+  finished = true;
+  thread.status = "completed";
+  await expect(reply.getByRole("heading", { name: "Results" })).toBeVisible();
+  await page.reload();
+  await expect(reply.locator("strong")).toHaveText("Passed");
+  await expect(reply.locator("li li")).toHaveText("Nested");
+  await expect(reply.getByRole("checkbox")).toBeChecked();
+  await expect(reply.locator("p code")).toHaveText("npm test");
+  await expect(reply.locator("blockquote")).toHaveText("All checks passed");
+  await expect(reply.locator("pre code.language-ts")).toContainText("<tag>");
+  await expect(reply.getByRole("cell", { name: "Build" })).toBeAttached();
+  await expect(reply.locator("img,script")).toHaveCount(0);
+  await expect(reply.locator("a")).toHaveCount(1);
+  await expect(reply.locator("a")).toHaveAttribute(
+    "href",
+    "https://example.test/summary",
+  );
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => {
+      document.body.dataset.copied = text;
+    };
+  });
+  await page
+    .locator("article:not(.mine)")
+    .getByRole("button", { name: "Copy message" })
+    .click();
+  expect(await page.locator("body").getAttribute("data-copied")).toBe(source);
+  for (const [width, height] of [
+    [1920, 1080],
+    [1000, 680],
+    [851, 580],
+    [820, 640],
+    [360, 740],
+    [320, 640],
+  ]) {
+    await page.setViewportSize({ width, height });
+    if (width === 820)
+      await page.getByRole("button", { name: "Use dark theme" }).click();
+    const box = await page.locator(".conversation").boundingBox();
+    expect(width - box!.x - box!.width).toBeGreaterThanOrEqual(7);
+    expect(width - box!.x - box!.width).toBeLessThanOrEqual(17);
+    expect(height - box!.y - box!.height).toBeLessThanOrEqual(17);
+    expect(height - box!.y - box!.height).toBeGreaterThanOrEqual(7);
+    await expect(
+      page.getByRole("textbox", { name: "Message", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    expect(
+      await page
+        .locator(".transcript")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBe(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+    if (width === 360) {
+      for (const selector of ["pre", ".table-scroll"])
+        expect(
+          await reply
+            .locator(selector)
+            .evaluate((el) => el.scrollWidth > el.clientWidth),
+        ).toBe(true);
+    }
+    await page.screenshot({
+      path: test.info().outputPath("chat-" + width + ".png"),
+    });
+  }
+});
