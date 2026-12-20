@@ -71,3 +71,10 @@ Chat SHALL highlight supported code blocks in both themes and offer an accessibl
 #### Scenario: Clipboard denied
 - **WHEN** the browser refuses clipboard access
 - **THEN** the user receives feedback and can retry
+
+### Requirement: Shared agent transcript
+The owner SHALL see a consistent transcript for Codex and DeepSeek including messages, tool progress, plans, file changes and approvals when supplied.
+
+#### Scenario: Restored conversation
+- **WHEN** the owner opens a saved chat
+- **THEN** the client renders provider-independent activity details and Markdown in order without losing historical events

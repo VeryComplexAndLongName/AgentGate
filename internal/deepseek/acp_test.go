@@ -27,7 +27,7 @@ func TestBroker(t *testing.T) {
 			t.Fatal("incorrect upstream request")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("streamed event")), Header: make(http.Header)}, nil
-	})})
+	})}, nil)
 	call := func(path, ticket string, want int) {
 		t.Helper()
 		r := httptest.NewRequest("POST", path, nil)

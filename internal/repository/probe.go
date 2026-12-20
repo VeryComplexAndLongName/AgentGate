@@ -82,17 +82,24 @@ func clientForCheck(t http.RoundTripper) *http.Client {
 	return &http.Client{Transport: t, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-func (cfg Config) relayCheck(ctx context.Context, p Probe) Access {
+func (cfg Config) relayTransport() *http.Transport {
 	roots := x509.NewCertPool()
 	pem, e := os.ReadFile(cfg.CA)
 	if e != nil || !roots.AppendCertsFromPEM(pem) {
-		return unknown
+		return nil
 	}
 	pair, e := tls.LoadX509KeyPair(cfg.CA+".crt", cfg.CA+".key")
 	if e != nil {
+		return nil
+	}
+	return &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}}
+}
+
+func (cfg Config) relayCheck(ctx context.Context, p Probe) Access {
+	t := cfg.relayTransport()
+	if t == nil {
 		return unknown
 	}
-	t := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}}
 	defer t.CloseIdleConnections()
 	req, e := http.NewRequestWithContext(ctx, "GET", cfg.Relay+"/agentgate/check", nil)
 	if e != nil {
