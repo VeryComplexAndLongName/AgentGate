@@ -168,6 +168,7 @@ func (g *gitAccounts) apply(cfg repository.Config, r *repository.Request) error 
 func (g *gitAccounts) routes(m *http.ServeMux, auth *access) {
 	g.deepseekRoutes(m, auth)
 	m.HandleFunc("PUT /api/v1/settings/gitea", g.setGitea)
+	m.HandleFunc("POST /api/v1/settings/git/{provider}/check", g.checkConnection)
 	m.HandleFunc("GET /api/v1/settings/git", func(w http.ResponseWriter, r *http.Request) {
 		list := []gitAccount{}
 		for _, id := range []string{"github", "gitea"} {
@@ -260,6 +261,42 @@ func (g *gitAccounts) routes(m *http.ServeMux, auth *access) {
 		}
 		respond(w, 200, map[string]string{"token": secret.Token})
 	})
+}
+
+func (g *gitAccounts) checkConnection(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Origin, Repository string }
+	if !decode(w, r, &in) {
+		return
+	}
+	cfg := g.gitConfig()
+	a := gitAccount{Provider: r.PathValue("provider")}
+	switch a.Provider {
+	case "github":
+		a.Origin = repository.GitHub
+	case "gitea":
+		a.Origin = cfg.Gitea
+	}
+	if a.Origin == "" || in.Origin != a.Origin {
+		fail(w, 400, "Check the configured Git provider and reload Settings.")
+		return
+	}
+	p := repository.Probe{Origin: a.Origin, Repository: strings.TrimSpace(in.Repository)}
+	p.Repository = strings.TrimPrefix(p.Repository, p.Origin+"/")
+	if in.Repository != "" && (p.Repository == "" || !p.ValidRepository()) {
+		fail(w, 400, "Enter owner/repository or a repository URL on the displayed server.")
+		return
+	}
+	a, secret, err := g.read(a)
+	if err != nil || a.Unavailable {
+		fail(w, 409, keyError)
+		return
+	}
+	if !a.Saved {
+		fail(w, 404, "Credential not found.")
+		return
+	}
+	p.Username, p.Token = secret.Username, secret.Token
+	respond(w, 200, cfg.CheckAccess(r.Context(), p))
 }
 
 func (a *access) recheckOwner(w http.ResponseWriter, r *http.Request, password string) bool {

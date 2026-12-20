@@ -140,6 +140,31 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await modal.getByLabel(/Restore default/).check();
   await modal.getByRole("button", { name: "Save server" }).click();
   await expect(gitea.getByText("https://git.example.test")).toBeVisible();
+  await gitea.getByRole("button", { name: "Add Gitea credentials" }).click();
+  await modal.getByLabel("Git username").fill("demo");
+  await modal.getByLabel("Access token", { exact: true }).fill("test-only");
+  await modal.getByRole("button", { name: "Save credentials" }).click();
+  await page.route("**/api/v1/settings/git/*/check", async (route) => {
+    const req = route.request();
+    const github = req.url().includes("/github/");
+    expect(req.method()).toBe("POST");
+    expect(req.postDataJSON()).toEqual({
+      origin: github ? "https://github.com" : "https://git.example.test",
+      repository: github ? "team/app" : "",
+    });
+    await route.fulfill({
+      json: github
+        ? { token: "valid", read: "allowed", write: "denied" }
+        : { token: "invalid", read: "unknown", write: "unknown" },
+    });
+  });
+  await gitea
+    .getByRole("button", { name: "Test Gitea connection" })
+    .press("Enter");
+  await modal.getByRole("button", { name: "Test connection" }).click();
+  await expect(modal.getByText("Invalid", { exact: true })).toBeVisible();
+  await expect(modal.getByText("Not checked")).toHaveCount(2);
+  await modal.getByRole("button", { name: "Done" }).click();
   await gitAccount
     .getByRole("button", { name: "Add GitHub credentials" })
     .click();
@@ -153,6 +178,21 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   const automatic = gitAccount.getByRole("checkbox");
   await expect(automatic).toBeChecked();
   await automatic.click();
+  await expect(automatic).not.toBeChecked();
+  await gitAccount
+    .getByRole("button", { name: "Test GitHub connection" })
+    .click();
+  const repository = modal.getByLabel("Repository (optional)");
+  await repository.fill("team/app");
+  await repository.press("Enter");
+  await expect(modal.getByRole("definition")).toHaveText([
+    "Valid",
+    "Allowed",
+    "Unavailable",
+  ]);
+  await repository.fill("team/other");
+  await expect(modal.getByRole("definition")).toHaveCount(0);
+  await modal.getByRole("button", { name: "Close" }).click();
   await expect(automatic).not.toBeChecked();
   await automatic.click();
   await expect(automatic).toBeChecked();
@@ -182,6 +222,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     await page.evaluate(() => document.body.scrollWidth),
   ).toBeLessThanOrEqual(360);
   await page.screenshot({ path: test.info().outputPath("settings.png") });
+  await gitea.getByRole("button", { name: "Delete Gitea credentials" }).click();
+  await modal.getByRole("button", { name: "Delete credentials" }).click();
+  await expect(gitea.getByText("No token saved")).toBeVisible();
   await page.getByRole("link", { name: "Workspaces", exact: true }).click();
   await page.getByRole("button", { name: "Clone repository" }).click();
   await expect(modal.getByText(/Using saved GitHub/)).toBeVisible();

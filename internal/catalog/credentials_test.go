@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,61 @@ import (
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 )
+
+func TestCheckSavedConnection(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("unexpected write")
+		}
+		switch r.URL.RequestURI() {
+		case "/api/v1/user":
+			if r.Header.Get("Authorization") != "token test-only" {
+				t.Error("missing identity credential")
+			}
+			w.Write([]byte(`{"login":"demo","private":"test-only"}`))
+		case "/team/app.git/info/refs?service=git-upload-pack":
+			u, p, _ := r.BasicAuth()
+			if u != "demo" || p != "test-only" {
+				t.Error("wrong git credential")
+			}
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		case "/team/app.git/info/refs?service=git-receive-pack":
+			http.Error(w, "test-only", 403)
+		default:
+			t.Error("unexpected URL")
+		}
+	}))
+	defer upstream.Close()
+	data := t.TempDir()
+	db, e := Open(filepath.Join(data, "test.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	h, e := Handler(db, fstest.MapFS{}, addr, Config{Data: data, Git: repository.Config{Gitea: upstream.URL}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	b := owner(t, h, data)
+	const path = "settings/git/gitea/check"
+	origin := `{"origin":"` + upstream.URL + `"`
+	b.do("POST", path, origin+"}", 404)
+	b.do("PUT", "settings/git/gitea", origin+`,"username":"demo","token":"test-only","automatic":false}`, 204)
+	b.do("POST", path, `{"origin":"https://github.com"}`, 400)
+	b.do("POST", "settings/git/github/check", origin+"}", 400)
+	for _, bad := range []string{"https://foreign.test/o/r", "../repo", "o/r?query", "o/r/x", "o/%2e", "o/r#tag", upstream.URL + "/"} {
+		b.do("POST", path, origin+`,"repository":"`+bad+`"}`, 400)
+	}
+	for _, repo := range []string{"team/app", upstream.URL + "/team/app.git"} {
+		got := b.do("POST", path, origin+`,"repository":"`+repo+`"}`, 200)
+		if strings.TrimSpace(got) != `{"token":"valid","read":"allowed","write":"denied"}` {
+			t.Fatal("unexpected access response")
+		}
+	}
+	if !strings.Contains(b.do("GET", "settings/git", "", 200), `"automatic":false`) {
+		t.Fatal("unexpected update")
+	}
+}
 
 func TestSavedCredentials(t *testing.T) {
 	data, root := t.TempDir(), t.TempDir()
