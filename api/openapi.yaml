@@ -574,6 +574,8 @@ paths:
                   properties:
                     provider: { type: string, enum: [github, gitea] }
                     origin: { type: string }
+                    defaultOrigin: { type: string, description: Deployment default for Gitea if configured. }
+                    relayOrigin: { type: string, description: Only this exact Gitea origin uses the optional laptop relay. }
                     username: { type: string }
                     saved: { type: boolean }
                     automatic: { type: boolean }
@@ -584,6 +586,26 @@ paths:
                         format: int64,
                         description: Unix seconds or zero,
                       }
+        default: { $ref: "#/components/responses/Error" }
+  /settings/gitea:
+    put:
+      operationId: setGiteaOrigin
+      description: Owner only. Select the Gitea origin for subsequent operations. Tokens remain bound to their original destinations.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [previous, origin]
+              properties:
+                previous: { type: string, description: Current origin or empty if disabled. }
+                origin: { type: string, description: HTTP or HTTPS origin with optional port or empty to restore the deployment default. }
+      responses:
+        "204": { description: Server selection saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /settings/git/{provider}:
     parameters:

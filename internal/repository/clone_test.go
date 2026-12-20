@@ -11,6 +11,21 @@ import (
 	"testing"
 )
 
+func TestGiteaOrigin(t *testing.T) {
+	cfg := Config{Gitea: "https://git.example.test", Relay: "https://127.0.0.1:18789", CA: "ca.pem"}
+	for _, origin := range []string{"https://git.example.test:3000", "http://localhost:3000", "http://192.0.2.1:80", "https://[::1]:443"} {
+		next := cfg.WithGitea(origin)
+		if next.Check() != nil || next.Relay != "" || next.CA != "" || next.Gitea != origin {
+			t.Errorf("override failed for %q", origin)
+		}
+	}
+	for _, origin := range []string{"https://github.com:443", "https://github.com.", "http://user:pass@git.test", "http://bad..test", "ftp://git.test", "http://git.test:", "https://git.test:0", "http://git.test:99999", "https://git.test/path", "http://git.test?x", "http://git.test#x", "http://git.test:123:456", "http://[bogus]"} {
+		if cfg.WithGitea(origin).Check() == nil {
+			t.Errorf("accepted %q", origin)
+		}
+	}
+}
+
 func TestBoundaries(t *testing.T) {
 	c := Config{Root: t.TempDir(), Gitea: "https://git.example.test:3000"}
 	for _, source := range []string{"https://example.test/owner/repo", "https://github.com.evil/a/b", "https://github.com/a/../b", "https://user:token@github.com/org/repo", "https://github.com/a/b?password=x", "https://github.com/a/%2e", "https://github.com/a/-x", "file:///etc", "git@github.com:a/b", "https://github.com/org/repo/sub", "http://git.example.test:3000/a/b"} {

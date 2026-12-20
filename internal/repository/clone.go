@@ -8,11 +8,13 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -34,12 +36,47 @@ var segment = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,119}$`)
 func ValidName(s string) bool {
 	return segment.MatchString(s) && !strings.HasSuffix(s, ".") && filepath.IsLocal(s)
 }
+
+// A relay forwards to one fixed origin, irrespective of the incoming URL.
+func (cfg Config) WithGitea(origin string) Config {
+	if origin != cfg.Gitea {
+		cfg.Gitea, cfg.Relay, cfg.CA = origin, "", ""
+	}
+	return cfg
+}
+
+var hostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+
+func validHost(u *url.URL) bool {
+	host := u.Hostname()
+	if host == "" || len(host) > 253 || strings.EqualFold(host, "github.com") || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return false
+		}
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Zone() == "" && ip.Is6() == strings.HasPrefix(u.Host, "[")
+	}
+	if strings.ContainsAny(u.Host, "[]") || strings.Trim(host, "0123456789.") == "" {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if !hostLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 func (cfg Config) Check() error {
 	if cfg.Gitea == "" && cfg.Relay == "" {
 		return nil
 	}
 	u, e := url.Parse(cfg.Gitea)
-	if e != nil || u.Hostname() == "" || u.User != nil || cfg.Gitea != u.Scheme+"://"+u.Host || (u.Scheme != "https" && u.Scheme != "http") || strings.EqualFold(u.Hostname(), "github.com") {
+	if e != nil || u.User != nil || cfg.Gitea != u.Scheme+"://"+u.Host || (u.Scheme != "https" && u.Scheme != "http") || !validHost(u) {
 		return errors.New("invalid Gitea origin")
 	}
 	if cfg.Relay != "" {
@@ -103,7 +140,7 @@ func (cfg Config) Clone(r Request) error {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(Timeout + 10*time.Second))
-	if json.NewEncoder(c).Encode(r) != nil {
+	if json.NewEncoder(c).Encode(workerRequest{Request: r, Gitea: cfg.Gitea}) != nil {
 		return unavailable
 	}
 	var msg string
@@ -115,14 +152,20 @@ func (cfg Config) Clone(r Request) error {
 	}
 	return nil
 }
+
+// Only the private socket carries the effective origin. Public requests cannot set it.
+type workerRequest struct {
+	Request
+	Gitea     string     `json:"gitea"`
+	Operation *Operation `json:"operation,omitempty"`
+}
+
 func (cfg Config) Serve(in io.Reader, out io.Writer) error {
-	var r struct {
-		Request
-		Operation *Operation `json:"operation,omitempty"`
-	}
+	var r workerRequest
 	msg := "Invalid worker request."
 	if json.NewDecoder(io.LimitReader(in, 256<<10)).Decode(&r) == nil {
 		cfg.Socket = ""
+		cfg = cfg.WithGitea(r.Gitea)
 		if r.Operation != nil {
 			r.Operation.Directory = r.Folder
 			return json.NewEncoder(out).Encode(cfg.Run(*r.Operation))

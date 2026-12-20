@@ -50,6 +50,29 @@
 .credentials-dialog .http-warning {
   color: var(--error);
 }
+.gitea-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 12px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.gitea-fields label:last-child {
+  grid-column: 1/-1;
+}
+.reset-origin {
+  overflow-wrap: anywhere;
+}
+.reset-origin input {
+  display: inline;
+  width: auto;
+  margin: 0 6px 0 0;
+}
+.account .grow code {
+  overflow-wrap: anywhere;
+}
 a.settings-link {
   padding: 7px;
   gap: 4px;

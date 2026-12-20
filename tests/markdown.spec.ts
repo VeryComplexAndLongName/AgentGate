@@ -51,6 +51,11 @@ test("format streamed and saved chat messages across window sizes", async ({
     "const v = '<tag>'; // " + wide,
     "```",
     "",
+    "```unknown-language",
+    "  some <literal> & text",
+    "second line",
+    "```",
+    "",
     "[blocked](javascript:alert(1)) ![diagram](/tracking.png) <img src='/beacon'>",
   ].join("\n");
   const errors: string[] = [];
@@ -99,6 +104,8 @@ test("format streamed and saved chat messages across window sizes", async ({
   await expect(reply.locator("p code")).toHaveText("npm test");
   await expect(reply.locator("blockquote")).toHaveText("All checks passed");
   await expect(reply.locator("pre code.language-ts")).toContainText("<tag>");
+  await expect(reply.locator(".language-ts .hljs-keyword")).toHaveText("const");
+  await expect(reply.locator(".language-unknown-language span")).toHaveCount(0);
   await expect(reply.getByRole("cell", { name: "Build" })).toBeAttached();
   await expect(reply.locator("img,script")).toHaveCount(0);
   await expect(reply.locator("a")).toHaveCount(1);
@@ -116,6 +123,24 @@ test("format streamed and saved chat messages across window sizes", async ({
     .getByRole("button", { name: "Copy message" })
     .click();
   expect(await page.locator("body").getAttribute("data-copied")).toBe(source);
+  const copy = reply.getByRole("button", { name: "Copy code", exact: true });
+  await expect(copy).toHaveCount(2);
+  await copy.first().press("Enter");
+  await expect(reply.getByText("Copied", { exact: true })).toBeVisible();
+  expect(await page.locator("body").getAttribute("data-copied")).toBe(
+    "const v = '<tag>'; // " + wide,
+  );
+  await copy.last().click();
+  expect(await page.locator("body").getAttribute("data-copied")).toBe(
+    "  some <literal> & text\nsecond line",
+  );
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error("denied");
+    };
+  });
+  await copy.first().click();
+  await expect(reply.getByText("Copy failed")).toBeVisible();
   for (const [width, height] of [
     [1920, 1080],
     [1000, 680],
@@ -148,6 +173,7 @@ test("format streamed and saved chat messages across window sizes", async ({
         expect(
           await reply
             .locator(selector)
+            .first()
             .evaluate((el) => el.scrollWidth > el.clientWidth),
         ).toBe(true);
     }

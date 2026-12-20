@@ -122,6 +122,24 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await modal.getByRole("button", { name: "Close" }).click();
   await page.getByRole("link", { name: "Settings" }).click();
   const gitAccount = page.getByRole("region", { name: "GitHub" });
+  const gitea = page.getByRole("region", { name: "Gitea", exact: true });
+  const editServer = gitea.getByRole("button", { name: "Edit Gitea server" });
+  await editServer.click();
+  await modal.getByLabel("Server address").fill("git.example.org");
+  await modal.getByLabel("Port", { exact: true }).fill("65536");
+  await modal.getByRole("button", { name: "Save server" }).click();
+  await expect(modal.getByRole("alert")).toBeVisible();
+  await modal.getByLabel("Port", { exact: true }).fill("3001");
+  await modal.getByLabel("Protocol").selectOption("http");
+  await expect(modal.getByText(/HTTP is unencrypted/)).toBeVisible();
+  await modal.getByRole("button", { name: "Save server" }).click();
+  await expect(gitea.getByText("http://git.example.org:3001")).toBeVisible();
+  await page.reload();
+  await expect(gitea.getByText("http://git.example.org:3001")).toBeVisible();
+  await editServer.click();
+  await modal.getByLabel(/Restore default/).check();
+  await modal.getByRole("button", { name: "Save server" }).click();
+  await expect(gitea.getByText("https://git.example.test")).toBeVisible();
   await gitAccount
     .getByRole("button", { name: "Add GitHub credentials" })
     .click();
