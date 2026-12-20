@@ -22,14 +22,16 @@ func (s *chats) cloneRoutes(m *http.ServeMux) {
 		s.mu.Lock()
 		status := s.clone
 		s.mu.Unlock()
-		respond(w, 200, map[string]any{"job": status, "gitea": s.cfg.Git.Gitea, "relay": s.cfg.Git.Relay != "", "enabled": s.cfg.Root != ""})
+		cfg := s.accounts.gitConfig()
+		respond(w, 200, map[string]any{"job": status, "gitea": cfg.Gitea, "relay": cfg.Relay != "", "enabled": s.cfg.Root != ""})
 	})
 	m.HandleFunc("POST /api/v1/clone", func(w http.ResponseWriter, r *http.Request) {
 		var in repository.Request
 		if !decode(w, r, &in) {
 			return
 		}
-		if e := s.accounts.apply(&in); e != nil {
+		cfg := s.accounts.gitConfig()
+		if e := s.accounts.apply(cfg, &in); e != nil {
 			fail(w, 400, e.Error())
 			return
 		}
@@ -50,7 +52,7 @@ func (s *chats) cloneRoutes(m *http.ServeMux) {
 			return
 		}
 		s.clone = cloneStatus{State: "running", Folder: in.Folder}
-		go s.finishClone(in, dest)
+		go s.finishClone(cfg, in, dest)
 		respond(w, 202, s.clone)
 	})
 }
@@ -60,8 +62,8 @@ func pathKey(path string) string {
 	}
 	return path
 }
-func (s *chats) finishClone(in repository.Request, dest string) {
-	err := s.cfg.Git.Clone(in)
+func (s *chats) finishClone(cfg repository.Config, in repository.Request, dest string) {
+	err := cfg.Clone(in)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.clone.State = "failed"
@@ -98,15 +100,16 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Choose a registered folder under the project root.")
 		return
 	}
+	cfg := s.accounts.gitConfig()
 	if op.Action == "pull" || op.Action == "push" {
 		transfer := repository.Request{Source: op.URL, Username: op.Username, Token: op.Token}
-		if err := s.accounts.apply(&transfer); err != nil {
+		if err := s.accounts.apply(cfg, &transfer); err != nil {
 			fail(w, 400, err.Error())
 			return
 		}
 		op.Username, op.Token = transfer.Username, transfer.Token
 	}
-	result := s.cfg.Git.Run(op)
+	result := cfg.Run(op)
 	if result.Error != "" {
 		fail(w, 409, result.Error)
 		return

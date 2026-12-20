@@ -68,7 +68,7 @@ func (cfg Config) Run(op Operation) Result {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(100 * time.Second))
-	if json.NewEncoder(c).Encode(map[string]any{"folder": op.Directory, "operation": op}) != nil {
+	if json.NewEncoder(c).Encode(workerRequest{Request: Request{Folder: op.Directory}, Gitea: cfg.Gitea, Operation: &op}) != nil {
 		return failure(unavailable.Error())
 	}
 	var result Result

@@ -6,6 +6,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  ServerCog,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,6 +23,8 @@ type Account = {
   enabled?: boolean;
   provider: "github" | "gitea" | "deepseek";
   origin: string;
+  defaultOrigin?: string;
+  relayOrigin?: string;
   username: string;
   saved: boolean;
   automatic: boolean;
@@ -73,7 +76,79 @@ export function AccountHint({ account }: { account: Account }) {
     </p>
   );
 }
-type Action = "edit" | "copy" | "delete";
+type Action = "edit" | "copy" | "delete" | "server";
+
+function ServerFields({ account }: { account: Account }) {
+  const [reset, setReset] = useState(false);
+  const [, scheme, host, port] =
+    account.origin.match(/^(https?):\/\/(\[[^\]]+\]|[^:]+)(?::(\d+))?$/) || [];
+  const [protocol, setProtocol] = useState(scheme || "https");
+  return (
+    <>
+      <fieldset className="gitea-fields" disabled={reset}>
+        <label>
+          Protocol
+          <select
+            name="protocol"
+            value={protocol}
+            onChange={(e) => setProtocol(e.target.value)}
+          >
+            <option value="https">HTTPS</option>
+            <option value="http">HTTP</option>
+          </select>
+        </label>
+        <label>
+          Port
+          <input
+            name="port"
+            inputMode="numeric"
+            pattern="[0-9]{1,5}"
+            maxLength={5}
+            defaultValue={port}
+            placeholder={protocol === "http" ? "80" : "443"}
+          />
+        </label>
+        <label>
+          Server address
+          <input
+            name="host"
+            autoFocus
+            required
+            defaultValue={host}
+            maxLength={253}
+            placeholder="git.example.org"
+          />
+        </label>
+      </fieldset>
+      {account.origin !== (account.defaultOrigin ?? "") && (
+        <label className="reset-origin">
+          <input
+            type="checkbox"
+            name="reset"
+            checked={reset}
+            onChange={(e) => setReset(e.target.checked)}
+          />
+          Restore default ({account.defaultOrigin || "disabled"})
+        </label>
+      )}
+      {!reset && protocol === "http" && (
+        <p className="http-warning">
+          HTTP is unencrypted. Use only on a trusted network.
+        </p>
+      )}
+      {account.relayOrigin && (
+        <p>
+          The laptop relay serves only {account.relayOrigin}. Other servers
+          connect directly.
+        </p>
+      )}
+      <p>
+        Changing the server or port keeps existing remotes unchanged. Saved
+        tokens only work at their original address.
+      </p>
+    </>
+  );
+}
 
 function Editor({
   account,
@@ -92,6 +167,7 @@ function Editor({
   const provider = title(account),
     deep = account.provider === "deepseek";
   const caption = {
+    server: "Save server",
     edit: account.saved ? "Replace token" : "Save credentials",
     copy: "Copy token",
     delete: "Delete credentials",
@@ -108,7 +184,27 @@ function Editor({
     setBusy(true);
     setError("");
     try {
-      if (action === "copy") {
+      if (action === "server") {
+        const host = String(fields.get("host") ?? "").trim();
+        const port = String(fields.get("port") ?? "");
+        const reset = fields.has("reset");
+        if (
+          !reset &&
+          (!host || (host.includes(":") && !/^\[[0-9a-f:.]+\]$/i.test(host)))
+        )
+          throw new Error(
+            "Enter a hostname or IP address and use the separate port field.",
+          );
+        const origin = reset
+          ? ""
+          : fields.get("protocol") + "://" + host + (port ? ":" + port : "");
+        await send(
+          "settings/gitea",
+          { previous: account.origin, origin },
+          "PUT",
+        );
+        await done("Gitea server saved.");
+      } else if (action === "copy") {
         if (!navigator.clipboard?.writeText)
           throw new Error(
             "Open AgentGate on localhost and allow clipboard access.",
@@ -179,8 +275,10 @@ function Editor({
             <X />
           </button>
         </div>
-        <code>{account.origin}</code>
-        {action === "edit" ? (
+        {action !== "server" && <code>{account.origin}</code>}
+        {action === "server" ? (
+          <ServerFields account={account} />
+        ) : action === "edit" ? (
           <>
             {!deep && (
               <label>
@@ -260,7 +358,7 @@ function Editor({
             className={action === "delete" ? "danger" : "primary"}
             disabled={busy}
           >
-            {action === "edit" ? (
+            {action === "edit" || action === "server" ? (
               <Save />
             ) : action === "copy" ? (
               <Copy />
@@ -365,6 +463,17 @@ export function Settings() {
                 <code>{a.origin || "No Gitea server configured"}</code>
               </div>
               <div className="account-tools">
+                {a.provider === "gitea" && (
+                  <button
+                    className="icon"
+                    title="Edit Gitea server"
+                    aria-label="Edit Gitea server"
+                    disabled={busy}
+                    onClick={() => edit("server")}
+                  >
+                    <ServerCog />
+                  </button>
+                )}
                 {a.saved && !a.unavailable && (
                   <button
                     className="icon"

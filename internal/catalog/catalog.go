@@ -76,6 +76,9 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		return nil, err
 	}
 	accounts := &gitAccounts{db: db, cfg: cfg}
+	if err := accounts.loadGitea(); err != nil {
+		return nil, err
+	}
 	jobs := &chats{db: db, cfg: cfg, accounts: accounts}
 	mux := http.NewServeMux()
 	auth.routes(mux)

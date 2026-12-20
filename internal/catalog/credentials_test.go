@@ -69,7 +69,7 @@ func TestSavedCredentials(t *testing.T) {
 	check := func(source, override, want string, ok bool) {
 		t.Helper()
 		r := repository.Request{Source: source, Token: override}
-		if err := accounts.apply(&r); (err == nil) != ok || r.Token != want {
+		if err := accounts.apply(accounts.gitConfig(), &r); (err == nil) != ok || r.Token != want {
 			t.Fatal("credential selection mismatch")
 		}
 	}
@@ -99,6 +99,46 @@ func TestSavedCredentials(t *testing.T) {
 	b.do("POST", gt+"/copy", `{"password":"wrong"}`, 429)
 }
 
+func TestGiteaSettings(t *testing.T) {
+	data, root := t.TempDir(), t.TempDir()
+	db, err := Open(filepath.Join(data, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg := Config{Data: data, Root: root, Git: repository.Config{Root: root, Gitea: "https://git.example.test", Relay: "https://127.0.0.1:18789", CA: "ca.pem"}}
+	h, err := Handler(db, fstest.MapFS{}, addr, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := owner(t, h, data)
+	const endpoint = "settings/gitea"
+	const change = `{"previous":"https://git.example.test","origin":"http://other.test:3000"}`
+	call(t, h, "PUT", endpoint, change, 403)
+	b.do("PUT", "settings/git/gitea", `{"origin":"https://git.example.test","username":"demo","token":"old-test"}`, 204)
+	b.do("PUT", endpoint, `{"previous":"https://git.example.test","origin":"https://test:65536"}`, 400)
+	b.do("PUT", endpoint, change, 204)
+	b.do("PUT", endpoint, change, 409)
+	b.h, err = Handler(db, fstest.MapFS{}, addr, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := b.do("GET", "clone", "", 200)
+	if !strings.Contains(info, `"gitea":"http://other.test:3000"`) || !strings.Contains(info, `"relay":false`) {
+		t.Fatal(info)
+	}
+	meta := b.do("GET", "settings/git", "", 200)
+	if !strings.Contains(meta, `"unavailable":true`) || strings.Contains(meta, "old-test") || strings.Contains(meta, "demo") {
+		t.Fatal("old credential visible")
+	}
+	b.do("POST", "clone", `{"source":"https://git.example.test/o/r"}`, 400)
+	b.do("POST", "clone", `{"source":"http://other.test:3000/o/r"}`, 400)
+	b.do("PUT", endpoint, `{"previous":"http://other.test:3000","origin":""}`, 204)
+	if !strings.Contains(b.do("GET", "clone", "", 200), `"relay":true`) || !strings.Contains(b.do("GET", "settings/git", "", 200), "demo") {
+		t.Fatal("default not restored")
+	}
+}
+
 func TestTransferCredentials(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "c")
 	l, err := net.Listen("unix", socket)
@@ -109,6 +149,7 @@ func TestTransferCredentials(t *testing.T) {
 	dir, h := testRemote(t, socket)
 	b := owner(t, h, dir)
 	b.do("PUT", "settings/git/github", `{"origin":"https://github.com","token":"test-only-secret","username":"demo"}`, 204)
+	b.do("PUT", "settings/gitea", `{"previous":"","origin":"https://custom.test:8443"}`, 204)
 	l.(*net.UnixListener).SetDeadline(time.Now().Add(10 * time.Second))
 	jobs := make(chan string, 3)
 	go func() {
@@ -120,8 +161,8 @@ func TestTransferCredentials(t *testing.T) {
 			}
 			conn.SetDeadline(time.Now().Add(5 * time.Second))
 			var data struct {
-				Username, Token string
-				Operation       *repository.Operation
+				Username, Token, Gitea string
+				Operation              *repository.Operation
 			}
 			if json.NewDecoder(conn).Decode(&data) != nil {
 				conn.Close()
@@ -139,6 +180,9 @@ func TestTransferCredentials(t *testing.T) {
 			conn.Close()
 			if data.Username != "demo" || data.Token != "test-only-secret" {
 				action = "missing credential"
+			}
+			if data.Gitea != "https://custom.test:8443" {
+				action = "missing configured origin"
 			}
 			jobs <- action
 		}

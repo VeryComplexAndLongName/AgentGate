@@ -60,3 +60,14 @@ The workbench SHALL use the available window width with small outer gutters. Cha
 #### Scenario: Resize an open conversation
 - **WHEN** the window changes between a wide desktop and a narrow viewport
 - **THEN** the conversation expands or contracts without a reload, the composer remains reachable and the page does not scroll sideways
+
+### Requirement: Code blocks in conversations
+Chat SHALL highlight supported code blocks in both themes and offer an accessible copy button per block. Copy SHALL use the literal code independently of message copy.
+
+#### Scenario: Mixed languages
+- **WHEN** a message contains several fenced blocks including an unknown language
+- **THEN** the supported language is highlighted, other text remains readable and each button copies only its own code
+
+#### Scenario: Clipboard denied
+- **WHEN** the browser refuses clipboard access
+- **THEN** the user receives feedback and can retry

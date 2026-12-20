@@ -21,19 +21,23 @@ import (
 
 // Only the web service reads the key. Git workers receive one operation at a time.
 type gitAccounts struct {
-	db    *sql.DB
-	cfg   Config
-	keyMu sync.Mutex
+	db       *sql.DB
+	cfg      Config
+	keyMu    sync.Mutex
+	originMu sync.RWMutex
+	override string
 }
 type gitSecret struct{ Username, Token string }
 type gitAccount struct {
-	Provider    string `json:"provider"`
-	Origin      string `json:"origin"`
-	Username    string `json:"username"`
-	Saved       bool   `json:"saved"`
-	Automatic   bool   `json:"automatic"`
-	Unavailable bool   `json:"unavailable"`
-	Updated     int64  `json:"updated"`
+	Provider      string `json:"provider"`
+	Origin        string `json:"origin"`
+	Username      string `json:"username"`
+	Saved         bool   `json:"saved"`
+	Automatic     bool   `json:"automatic"`
+	Unavailable   bool   `json:"unavailable"`
+	Updated       int64  `json:"updated"`
+	DefaultOrigin string `json:"defaultOrigin,omitempty"`
+	RelayOrigin   string `json:"relayOrigin,omitempty"`
 }
 
 const keyError = "Cannot open saved Git credentials. Check the server key or replace the credential in Settings."
@@ -88,7 +92,11 @@ func (g *gitAccounts) provider(id string) gitAccount {
 	case "github":
 		a.Origin = repository.GitHub
 	case "gitea":
-		a.Origin = g.cfg.Git.Gitea
+		a.Origin = g.gitConfig().Gitea
+		a.DefaultOrigin = g.cfg.Git.Gitea
+		if g.cfg.Git.Relay != "" {
+			a.RelayOrigin = a.DefaultOrigin
+		}
 	}
 	return a
 }
@@ -136,18 +144,18 @@ func (g *gitAccounts) save(a gitAccount, secret gitSecret, automatic bool) error
 }
 
 // Normalize first. Never choose a key by browser-provided provider or hostname alone.
-func (g *gitAccounts) apply(r *repository.Request) error {
-	if err := g.cfg.Git.Normalize(r); err != nil {
+func (g *gitAccounts) apply(cfg repository.Config, r *repository.Request) error {
+	if err := cfg.Normalize(r); err != nil {
 		return err
 	}
 	if r.Token != "" {
 		return nil
 	}
-	id := "github"
+	target := gitAccount{Provider: "github", Origin: repository.GitHub}
 	if !strings.HasPrefix(r.Source, repository.GitHub+"/") {
-		id = "gitea"
+		target = gitAccount{Provider: "gitea", Origin: cfg.Gitea}
 	}
-	a, secret, err := g.read(g.provider(id))
+	a, secret, err := g.read(target)
 	if err != nil || a.Automatic && a.Unavailable {
 		return errors.New(keyError)
 	}
@@ -159,6 +167,7 @@ func (g *gitAccounts) apply(r *repository.Request) error {
 
 func (g *gitAccounts) routes(m *http.ServeMux, auth *access) {
 	g.deepseekRoutes(m, auth)
+	m.HandleFunc("PUT /api/v1/settings/gitea", g.setGitea)
 	m.HandleFunc("GET /api/v1/settings/git", func(w http.ResponseWriter, r *http.Request) {
 		list := []gitAccount{}
 		for _, id := range []string{"github", "gitea"} {

@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS sessions(
  digest BLOB PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gitea_settings(
+ id INTEGER PRIMARY KEY CHECK(id=1), origin TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS git_credentials(
  provider TEXT PRIMARY KEY CHECK(provider IN ('github','gitea')),
  origin TEXT NOT NULL, encrypted BLOB NOT NULL, automatic INTEGER NOT NULL, updated INTEGER NOT NULL

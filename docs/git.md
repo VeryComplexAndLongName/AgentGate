@@ -2,6 +2,10 @@
 
 ## Direct connections
 
+The owner can choose **Settings / Credentials / Gitea / Edit Gitea server**. Select HTTP or HTTPS, enter the hostname or IP address and optionally specify a port from 1 to 65535. Enclose IPv6 addresses in brackets. Save to apply the choice to new operations across restarts. Restore the default to use the deployment flags again.
+
+Existing repository remotes keep their URLs. A saved token stays bound to its exact origin, including protocol and port. Replace or delete an unavailable credential before using the new destination, or restore its original address. The laptop relay only handles the origin configured at launch. Other addresses must be reachable directly from the server. To move a relay, update the laptop and both server units together.
+
 Install Git on the server. The owner can clone GitHub HTTPS repositories without additional flags. Use `-gitea https://git.example.org` to enable one Gitea origin. In the systemd installation, set `GIT_FLAGS="-gitea https://git.example.org"` in /etc/agentgate/git.env. Install all units, reload systemd, enable agentgate-git.socket and restart AgentGate when idle. The clone worker runs under the same unprivileged user as the coding worker. Without a Git socket the local server executes Git itself.
 
 In **Settings / Credentials**, choose **Add** for GitHub or Gitea. Check the displayed origin, enter your Git username (optional for GitHub) and a scoped access token. **Use automatically** is enabled initially. It applies to all repositories on that exact service in AgentGate. Disable it for anonymous access or manual credentials. **Replace token** also lets you edit the username and preserves the switch. **Copy token** requires your current AgentGate owner password and browser clipboard permission. Clear clipboard history after use. **Delete credentials** removes the saved entry from AgentGate. Revoke the old token separately at the provider. A changed Gitea origin requires new credentials. Configure the [server key](linux.md#git-credential-key) before saving.
