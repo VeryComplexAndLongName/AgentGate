@@ -664,6 +664,44 @@ paths:
       responses:
         "204": { description: Settings updated }
         default: { $ref: "#/components/responses/Error" }
+  /settings/git/{provider}/check:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema: { type: string, enum: [github, gitea] }
+    post:
+      operationId: checkGitConnection
+      description: Owner only. Check the saved token and optional repository using Git service discovery without updating refs. Branch policies still apply.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [origin]
+              properties:
+                origin: { type: string, format: uri }
+                repository: { type: string, description: Owner/name or clean URL on the configured origin. Omit for authentication only. }
+      responses:
+        "200":
+          description: Unknown indicates an inconclusive or skipped check. Blocked indicates a read-only relay. Denied can include a missing or hidden repository.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, read, write]
+                properties:
+                  token: { type: string, enum: [valid, invalid, unknown] }
+                  read: { type: string, enum: [allowed, denied, unknown] }
+                  write: { type: string, enum: [allowed, denied, unknown, blocked] }
+        "400": { description: Invalid origin or repository }
+        "401": { description: Sign in required }
+        "403": { description: Owner and write header required }
+        "404": { description: No saved credential }
+        "409": { description: Saved credential unavailable }
   /settings/git/{provider}/copy:
     parameters:
       - name: provider

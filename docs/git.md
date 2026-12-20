@@ -24,9 +24,15 @@ Use a saved account or a one-operation token with repository read access for pri
 
 Use standard Git checkouts with a .git directory and conventional configuration. Linked worktrees, submodules, custom hooks, signing, helpers, URL rewrites, custom push URLs and in-progress merges are outside this workflow. The worker disables hooks, so run your checks separately. Up to 2000 changed files, 500 files per commit, 512 KiB per preview and 90 seconds per operation. After a timeout, check the remote before retrying.
 
+## Check saved access
+
+Select **Test GitHub connection** or **Test Gitea connection** in Settings. Leave the field blank for a token check or enter an owner/repository pair or clean clone URL on that server. This explicit action uses the saved credential even when automatic use is off. Nothing is written to the repository.
+
+The token result comes from the authenticated user endpoint. Git read and write results come from upload-pack and receive-pack discovery. Public reads may be anonymous. An unavailable repository may be private, missing or outside the token scope. An unverified result can indicate missing API scope, a redirect, a network problem or an outdated relay. A read-only relay blocks writes. Allowed write access does not override branch rules or hooks.
+
 ## Optional LAN relay
 
-When only the laptop can reach Gitea, run the companion on that laptop. It accepts mutual TLS on 127.0.0.1:18789 and forwards smart HTTP upload-pack discovery and fetch requests to the configured origin. The companion rejects API requests and forwards neither browser cookies nor ambient Git credentials. Add the explicit `-allow-push` flag to enable authenticated receive-pack discovery and upload (up to 256 MiB). Gitea validates write access.
+When only the laptop can reach Gitea, run the companion on that laptop. It accepts mutual TLS on 127.0.0.1:18789 and forwards smart HTTP upload-pack discovery and fetch requests to the configured origin. Upgrade the companion with the server for credential checks. Its fixed diagnostic calls only the configured Gitea user endpoint and Git discovery and returns status values. It rejects arbitrary API requests and forwards neither browser cookies nor ambient Git credentials. Add the explicit `-allow-push` flag to enable authenticated receive-pack discovery and upload (up to 256 MiB). Gitea validates write access.
 
 1. Build `go build -o bin/git-relay ./cmd/git-relay`. Generate a dedicated private CA and separate server and client certificates with serverAuth and clientAuth usage. Include IP SAN 127.0.0.1 in the server certificate. Restrict key access. Keep the server private key on the laptop. Install the CA and client certificate and key in a root-only server directory. Renew before expiration.
 2. Run `git-relay -gitea https://git.example.org -ca ca.pem -cert server.crt -key server.key` on the laptop. Keep the normal UI tunnel separate. Use a separate SSH identity limited to remote forwarding on this loopback port with no shell or other forwarding. Use `ssh -NT -o ExitOnForwardFailure=yes -R 127.0.0.1:18789:127.0.0.1:18789 relay@server`. Keep both running for the transfer.

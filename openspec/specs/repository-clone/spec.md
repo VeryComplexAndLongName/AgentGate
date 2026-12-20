@@ -23,4 +23,8 @@ The service SHALL accept GitHub and configured Gitea repositories from the owner
 
 #### Scenario: LAN source
 - **WHEN** Gitea is reachable through the optional laptop relay
-- **THEN** only Git smart HTTP read operations and explicitly enabled authenticated push operations for the configured host pass through it
+- **THEN** only fixed credential checks, Git smart HTTP read operations and explicitly enabled authenticated push operations for the configured host pass through it
+
+#### Scenario: Relay check
+- **WHEN** the private relay receives an authenticated credential check
+- **THEN** it returns only diagnostic states for its configured host and respects the relay push policy

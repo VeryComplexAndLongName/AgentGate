@@ -156,6 +156,7 @@ func (cfg Config) Clone(r Request) error {
 // Only the private socket carries the effective origin. Public requests cannot set it.
 type workerRequest struct {
 	Request
+	Probe     *Probe     `json:"probe,omitempty"`
 	Gitea     string     `json:"gitea"`
 	Operation *Operation `json:"operation,omitempty"`
 }
@@ -166,6 +167,9 @@ func (cfg Config) Serve(in io.Reader, out io.Writer) error {
 	if json.NewDecoder(io.LimitReader(in, 256<<10)).Decode(&r) == nil {
 		cfg.Socket = ""
 		cfg = cfg.WithGitea(r.Gitea)
+		if r.Probe != nil {
+			return json.NewEncoder(out).Encode(cfg.CheckAccess(context.Background(), *r.Probe))
+		}
 		if r.Operation != nil {
 			r.Operation.Directory = r.Folder
 			return json.NewEncoder(out).Encode(cfg.Run(*r.Operation))
