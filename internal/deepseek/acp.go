@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/agent"
 )
 
-type object = codex.Object
+type object = map[string]any
 
 func Valid(model, effort string) bool {
 	return (model == "deepseek-v4-pro" || model == "deepseek-flash") && (effort == "low" || effort == "off" || effort == "high" || effort == "max")
@@ -34,9 +34,10 @@ type packet struct {
 	Params struct {
 		SessionID string
 		Update    struct {
-			SessionUpdate, Title, Status string
-			RawInput                     json.RawMessage
-			Content                      json.RawMessage
+			SessionUpdate, Title, Status, ToolCallID, Kind string
+			Entries                                        []entry
+			RawInput                                       json.RawMessage
+			Content                                        json.RawMessage
 		}
 		ToolCall callInfo
 		Options  []struct{ Kind, OptionID string }
@@ -49,19 +50,20 @@ type turn struct {
 	ctx       context.Context
 	writer    *json.Encoder
 	lines     *bufio.Scanner
-	req       codex.Request
-	decisions <-chan codex.Decision
+	req       agent.Request
+	decisions <-chan agent.Decision
 	ticket    string
 	id        int
+	tools     map[string]activity
 }
 
-func Run(ctx context.Context, socket, key string, r codex.Request, decisions <-chan codex.Decision) error {
+func Run(ctx context.Context, socket, key string, r agent.Request, decisions <-chan agent.Decision) error {
 	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
 	if err != nil {
 		return errors.New("DeepSeek worker unavailable. Check the server socket.")
 	}
 	defer conn.Close()
-	hello, closeBroker, err := serve(ctx, key)
+	hello, closeBroker, err := serve(ctx, key, r.Preview)
 	if err != nil {
 		return failed
 	}
@@ -75,14 +77,18 @@ func Run(ctx context.Context, socket, key string, r codex.Request, decisions <-c
 	return run(ctx, conn, strings.Fields(hello)[1], r, decisions)
 }
 
-func run(ctx context.Context, conn net.Conn, ticket string, r codex.Request, decisions <-chan codex.Decision) error {
+func run(ctx context.Context, conn net.Conn, ticket string, r agent.Request, decisions <-chan agent.Decision) error {
 	t := turn{ctx: ctx, ticket: ticket, req: r, decisions: decisions, writer: json.NewEncoder(conn), lines: bufio.NewScanner(conn)}
 	t.lines.Buffer(nil, 8<<20)
 	init, err := t.call("initialize", object{"protocolVersion": 1, "clientCapabilities": object{}, "clientInfo": object{"name": "AgentGate", "version": "1"}})
 	if err != nil || init.Result.ProtocolVersion != 1 {
 		return failed
 	}
-	args := object{"cwd": r.Folder, "mcpServers": []string{}}
+	args := object{"cwd": r.Folder, "mcpServers": []object{}}
+	if r.GitURL != "" {
+		args["mcpServers"] = []object{{"type": "http", "name": "agentgate", "url": r.GitURL, "headers": []object{}}}
+		r.Prompt = agent.GitInstructions + "\n\n" + r.Prompt
+	}
 	method := "session/new"
 	if r.Remote != "" {
 		method = "session/resume"
@@ -159,25 +165,8 @@ func (t *turn) call(method string, params object) (packet, error) {
 						return packet{}, failed
 					}
 				}
-			case "tool_call", "tool_call_update":
-				text := strings.TrimSpace(u.Title + " " + u.Status)
-				if len(u.RawInput) > 0 {
-					text += "\n" + string(u.RawInput)
-				}
-				var content []struct {
-					Content             struct{ Text string }
-					Type, Path, NewText string
-				}
-				if json.Unmarshal(u.Content, &content) == nil {
-					for _, part := range content {
-						if part.Type == "diff" {
-							text += "\n" + part.Path + "\n" + part.NewText
-						} else {
-							text += "\n" + part.Content.Text
-						}
-					}
-				}
-				if strings.TrimSpace(text) != "" && t.req.Event("tool", t.clean(text)) != nil {
+			case "tool_call", "tool_call_update", "plan":
+				if err := t.activity(p); err != nil {
 					return packet{}, failed
 				}
 			}
@@ -203,7 +192,7 @@ func (t *turn) permission(p packet) error {
 		if t.req.Event("request", detail) != nil {
 			return failed
 		}
-		approval := &codex.Approval{ID: nonce(), Kind: "DeepSeek tool", Detail: detail}
+		approval := &agent.Approval{ID: nonce(), Kind: "DeepSeek tool", Detail: detail}
 		t.req.Pending(approval)
 		defer t.req.Pending(nil)
 		select {

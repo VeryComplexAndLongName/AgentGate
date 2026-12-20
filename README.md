@@ -45,3 +45,9 @@ Choose **Git** beside a workspace or in the chat header after the agent stops. I
 - [Security and limitations](SECURITY.md)
 
 Gitea is the source of truth. GitHub hosts published snapshots. Development, code review and CI take place in Gitea.
+
+## Agent activity and Git
+
+Codex and DeepSeek share the chat transcript. Inspect commands, results, plans, file changes and diffs as they arrive. Open a row for the full recorded detail. DeepSeek shows a temporary writing preview while its ACP session prepares the saved message.
+
+With **Use automatically** enabled in Git settings, ask either agent to check a named remote, pull or push through `workspace_git`. Review the target and revision before approving. See [managed transfers](docs/git.md#git-from-chat).

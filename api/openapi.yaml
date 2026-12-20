@@ -1208,6 +1208,7 @@ components:
         "type": "object",
         "properties":
           {
+            "preview": { "type": "string", "description": "Transient visible answer in progress. Replace on every poll. Never append to the event cursor." },
             "events":
               {
                 "type": "array",
@@ -1217,7 +1218,7 @@ components:
                     "properties":
                       {
                         "id": { "type": "integer", "minimum": 1 },
-                        "kind": { "type": "string" },
+                        "kind": { "type": "string", "description": "Includes user, delta, assistant, command, output, files, diff, plan, git, request, decision, tool and error." },
                         "body": { "type": "string" },
                         "created": { "type": "integer", "minimum": 1 },
                       },

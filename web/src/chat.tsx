@@ -12,6 +12,14 @@ import {
   Check,
   X,
   Terminal,
+  GitBranch,
+  FilePenLine,
+  ListChecks,
+  FileDiff,
+  Wrench,
+  ChevronRight,
+  FileOutput,
+  ShieldCheck,
   Copy,
   ChevronDown,
 } from "lucide-react";
@@ -149,6 +157,7 @@ type Thread = {
 type Entry = { id: number; kind: string; body: string; created: number };
 type Prompt = { id: string; kind: string; detail: string };
 type Feed = {
+  preview?: string;
   events: Entry[];
   more: boolean;
   pending: Prompt | null;
@@ -166,13 +175,76 @@ function append(previous: Entry[], next: Entry[]) {
   }
   return result;
 }
-function Transcript({ entries, agent }: { entries: Entry[]; agent: string }) {
+const activities = {
+  command: [Terminal, "Command"],
+  output: [FileOutput, "Result"],
+  files: [FilePenLine, "Files"],
+  diff: [FileDiff, "Changes"],
+  plan: [ListChecks, "Plan"],
+  git: [GitBranch, "Git"],
+  request: [ShieldCheck, "Approval"],
+  decision: [ShieldCheck, "Decision"],
+  tool: [Wrench, "Tool"],
+} as const;
+function Activity({ entry }: { entry: Entry }) {
+  const { kind, body } = entry;
+  const [Icon, label] = Object.hasOwn(activities, kind)
+    ? activities[kind as keyof typeof activities]
+    : activities.tool;
+  const [first, second] = body.split("\n", 2);
+  const failed = kind === "output" && /^(failed|error|declined)/i.test(first);
+  const open =
+    kind === "plan" ||
+    kind === "git" ||
+    failed ||
+    (kind === "output" && body.length < 350 && !!second);
+  return (
+    <details className={"activity" + (failed ? " failed" : "")} open={open}>
+      <summary>
+        <ChevronRight className="expand" />
+        <Icon />
+        <strong>{label}</strong>
+        <span>{first.slice(0, 160)}</span>
+      </summary>
+      {kind === "diff" ? (
+        <pre className="activity-diff">
+          {body.split("\n").map((line, i) => (
+            <span
+              key={i}
+              className={
+                line.startsWith("+")
+                  ? "added"
+                  : line.startsWith("-")
+                    ? "removed"
+                    : ""
+              }
+            >
+              {line}
+              {"\n"}
+            </span>
+          ))}
+        </pre>
+      ) : (
+        <pre>{body}</pre>
+      )}
+    </details>
+  );
+}
+function Transcript({
+  entries,
+  agent,
+  preview,
+}: {
+  entries: Entry[];
+  agent: string;
+  preview: string;
+}) {
   const view = useRef<HTMLDivElement>(null),
     follow = useRef(true);
   useEffect(() => {
     const el = view.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [entries]);
+  }, [entries, preview]);
   return (
     <div
       className="transcript"
@@ -204,13 +276,17 @@ function Transcript({ entries, agent }: { entries: Entry[]; agent: string }) {
             {e.body}
           </p>
         ) : (
-          <details key={e.id}>
-            <summary>
-              {e.kind} / {e.body.slice(0, 95).split("\n")[0]}
-            </summary>
-            <pre>{e.body}</pre>
-          </details>
+          <Activity key={e.id} entry={e} />
         ),
+      )}
+      {preview && (
+        <article aria-busy="true">
+          <div className="row">
+            <strong>{agent}</strong>
+            <span>Writing...</span>
+          </div>
+          <ChatMarkdown body={preview} />
+        </article>
       )}
     </div>
   );
@@ -537,6 +613,7 @@ function Conversation({
   const id = thread?.id,
     running = status === "running",
     cursor = useRef(0);
+  const [preview, setPreview] = useState("");
   const [reload, recheck] = useState(0);
   useEffect(() => {
     if (!id) return;
@@ -553,6 +630,9 @@ function Conversation({
           cursor.current = feed.events[feed.events.length - 1].id;
           setEntries((old) => append(old, feed.events));
         }
+        setPreview(
+          !feed.more && feed.status === "running" ? feed.preview || "" : "",
+        );
         setStatus(feed.status);
         onStatus({ id: id!, status: feed.status });
         setPending(feed.pending);
@@ -657,7 +737,7 @@ function Conversation({
           </p>
         </div>
       ) : (
-        <Transcript entries={entries} agent={agentName} />
+        <Transcript entries={entries} agent={agentName} preview={preview} />
       )}
       {(error || retry) && <p role="alert">{error || retry}</p>}
       {pending && (

@@ -99,7 +99,11 @@ func (b *limited) Write(p []byte) (int, error) {
 }
 
 func (g checkout) command(auth Request, args ...string) (string, error) {
-	flags, env, _ := g.cfg.transport(auth)
+	flags, env, _, closeTransport, err := g.cfg.transport(g.ctx, auth, len(args) > 0 && args[0] == "push")
+	if err != nil {
+		return "", err
+	}
+	defer closeTransport()
 	flags = append(flags, "--literal-pathspecs", "-c", "core.hooksPath="+os.DevNull, "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false", "-c", "gc.auto=0", "-c", "submodule.recurse=false")
 	cmd := exec.CommandContext(g.ctx, "git", append(flags, args...)...)
 	cmd.Env = append(env, "GIT_PAGER=cat", "GIT_NO_REPLACE_OBJECTS=1", "GIT_ATTR_NOSYSTEM=1", "LC_ALL=C")
@@ -107,7 +111,7 @@ func (g checkout) command(auth Request, args ...string) (string, error) {
 	cmd.WaitDelay = time.Second
 	var output limited
 	cmd.Stdout = &output
-	err := cmd.Run()
+	err = cmd.Run()
 	if output.overflow {
 		return "", errors.New("output limit")
 	}
@@ -353,7 +357,7 @@ func (g checkout) sync(state Result, op Operation) error {
 		if len(state.Files) > 0 {
 			return errors.New("Commit or move local changes before pulling.")
 		}
-		if _, e := g.command(req, "fetch", "--no-tags", "--no-recurse-submodules", url, ref+":"+tracking); e != nil {
+		if _, e := g.command(req, "fetch", "--no-tags", "--no-recurse-submodules", req.Source, ref+":"+tracking); e != nil {
 			return errors.New("Fetch failed. Check branch, connection and read permissions.")
 		}
 		if _, e := g.git("merge", "--ff-only", "--no-edit", tracking); e != nil {
@@ -364,7 +368,7 @@ func (g checkout) sync(state Result, op Operation) error {
 	if state.Head == "" || op.Token == "" || !op.Confirm {
 		return errors.New("Confirm the branch and provide a write token before pushing.")
 	}
-	if _, e := g.command(req, "push", "--porcelain", "--no-verify", "--recurse-submodules=no", url, state.Head+":"+ref); e != nil {
+	if _, e := g.command(req, "push", "--porcelain", "--no-verify", "--recurse-submodules=no", req.Source, state.Head+":"+ref); e != nil {
 		return errors.New("Push failed or was rejected. Check connectivity, write access, branch protection and remote changes. Refresh before retrying.")
 	}
 	if _, e := g.git("update-ref", tracking, state.Head); e != nil {
