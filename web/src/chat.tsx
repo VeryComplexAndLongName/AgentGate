@@ -1,4 +1,5 @@
 import type { DeepStatus } from "./settings";
+import { ChatMarkdown } from "./ChatMarkdown";
 import { GitButton } from "./git";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -196,11 +197,7 @@ function Transcript({ entries, agent }: { entries: Entry[]; agent: string }) {
                 <Copy />
               </button>
             </div>
-            {e.body
-              .split("\x60\x60\x60")
-              .map((part, i) =>
-                i % 2 ? <pre key={i}>{part}</pre> : <span key={i}>{part}</span>,
-              )}
+            <ChatMarkdown body={e.body} />
           </article>
         ) : e.kind === "error" ? (
           <p role="alert" key={e.id}>

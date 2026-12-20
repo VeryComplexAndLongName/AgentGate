@@ -39,12 +39,17 @@
   color: var(--accent);
   margin-top: 14px;
 }
+#root:has(> .chat) {
+  display: grid;
+  height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
 .chat {
   display: grid;
   grid-template-columns: 255px minmax(0, 1fr);
-  height: calc(100dvh - 57px);
-  gap: 20px;
-  padding-block: 20px;
+  gap: var(--gutter);
+  padding-block: var(--gutter);
   grid-template-rows: minmax(0, 1fr);
 }
 aside,
@@ -121,7 +126,6 @@ aside a[aria-current] {
   border-radius: 12px;
   padding: 10px 16px 16px;
   margin-block: 12px;
-  white-space: pre-wrap;
   color: var(--title);
   line-height: 1.6;
 }
@@ -206,9 +210,6 @@ pre {
   .chat {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    height: calc(100dvh - 94px);
-    padding: 8px;
-    gap: 8px;
   }
   aside {
     display: flex;
@@ -257,9 +258,6 @@ pre {
   }
 }
 @media (max-width: 370px) {
-  .bar {
-    padding-inline: 6px;
-  }
   .brand img {
     width: 24px;
   }
