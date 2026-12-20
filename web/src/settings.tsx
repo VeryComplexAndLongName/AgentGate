@@ -4,6 +4,7 @@ import {
   Copy,
   KeyRound,
   Plus,
+  PlugZap,
   RefreshCw,
   Save,
   ServerCog,
@@ -76,7 +77,64 @@ export function AccountHint({ account }: { account: Account }) {
     </p>
   );
 }
-type Action = "edit" | "copy" | "delete" | "server";
+type Action = "edit" | "copy" | "delete" | "server" | "check";
+type Access = "allowed" | "denied" | "unknown";
+type Connection = {
+  token: "valid" | "invalid" | "unknown";
+  read: Access;
+  write: Access | "blocked";
+};
+
+function ConnectionResult({
+  result,
+  repository,
+}: {
+  result: Connection;
+  repository: boolean;
+}) {
+  const labels = {
+    valid: "Valid",
+    invalid: "Invalid",
+    unknown: "Unverified",
+    allowed: "Allowed",
+    denied: "Unavailable",
+    blocked: "Blocked by relay",
+  };
+  const skipped = !repository || result.token === "invalid";
+  return (
+    <>
+      <dl className="connection-result">
+        <dt>Token</dt>
+        <dd data-state={result.token}>{labels[result.token]}</dd>
+        <dt>Read</dt>
+        <dd data-state={result.read}>
+          {skipped ? "Not checked" : labels[result.read]}
+        </dd>
+        <dt>Write</dt>
+        <dd data-state={result.write}>
+          {skipped ? "Not checked" : labels[result.write]}
+        </dd>
+      </dl>
+      {result.token === "invalid" ? (
+        <p>Replace the token and try again.</p>
+      ) : (
+        <>
+          {(result.token === "unknown" ||
+            (repository &&
+              (result.read === "unknown" || result.write === "unknown"))) && (
+            <p>
+              Check connectivity, token scopes and the relay version if
+              applicable.
+            </p>
+          )}
+          {(result.read === "denied" || result.write === "denied") && (
+            <p>Check the repository name, account and token permissions.</p>
+          )}
+        </>
+      )}
+    </>
+  );
+}
 
 function ServerFields({ account }: { account: Account }) {
   const [reset, setReset] = useState(false);
@@ -162,11 +220,14 @@ function Editor({
   done: (s: string) => Promise<void>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [repository, setRepository] = useState("");
+  const [result, setResult] = useState<Connection>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const provider = title(account),
     deep = account.provider === "deepseek";
   const caption = {
+    check: "Test connection",
     server: "Save server",
     edit: account.saved ? "Replace token" : "Save credentials",
     copy: "Copy token",
@@ -184,7 +245,16 @@ function Editor({
     setBusy(true);
     setError("");
     try {
-      if (action === "server") {
+      if (action === "check") {
+        setResult(undefined);
+        setResult(
+          await send<Connection>(path + "/check", {
+            origin: account.origin,
+            repository: repository.trim(),
+          }),
+        );
+        setBusy(false);
+      } else if (action === "server") {
         const host = String(fields.get("host") ?? "").trim();
         const port = String(fields.get("port") ?? "");
         const reset = fields.has("reset");
@@ -276,7 +346,44 @@ function Editor({
           </button>
         </div>
         {action !== "server" && <code>{account.origin}</code>}
-        {action === "server" ? (
+        {action === "check" ? (
+          <>
+            <label>
+              Repository (optional)
+              <input
+                autoFocus
+                placeholder="owner/repository or URL"
+                value={repository}
+                disabled={busy}
+                onChange={(e) => {
+                  setRepository(e.target.value);
+                  setResult(undefined);
+                  setError("");
+                }}
+              />
+            </label>
+            <p>
+              Leave blank to test the saved token only. Enter a repository to
+              check read and write access without pushing. Branch rules still
+              apply.
+            </p>
+            {account.origin.startsWith("http://") && (
+              <p className="http-warning">
+                The final connection to Gitea uses unencrypted HTTP.
+              </p>
+            )}
+            <div role="status" aria-live="polite">
+              {busy
+                ? "Checking connection..."
+                : result && (
+                    <ConnectionResult
+                      result={result}
+                      repository={!!repository.trim()}
+                    />
+                  )}
+            </div>
+          </>
+        ) : action === "server" ? (
           <ServerFields account={account} />
         ) : action === "edit" ? (
           <>
@@ -352,13 +459,15 @@ function Editor({
         {error && <p role="alert">{error}</p>}
         <div className="actions">
           <button type="button" onClick={close} disabled={busy}>
-            Cancel
+            {action === "check" ? "Done" : "Cancel"}
           </button>
           <button
             className={action === "delete" ? "danger" : "primary"}
             disabled={busy}
           >
-            {action === "edit" || action === "server" ? (
+            {action === "check" ? (
+              <PlugZap />
+            ) : action === "edit" || action === "server" ? (
               <Save />
             ) : action === "copy" ? (
               <Copy />
@@ -463,6 +572,17 @@ export function Settings() {
                 <code>{a.origin || "No Gitea server configured"}</code>
               </div>
               <div className="account-tools">
+                {a.provider !== "deepseek" && a.saved && !a.unavailable && (
+                  <button
+                    className="icon"
+                    title={"Test " + name + " connection"}
+                    aria-label={"Test " + name + " connection"}
+                    disabled={busy}
+                    onClick={() => edit("check")}
+                  >
+                    <PlugZap />
+                  </button>
+                )}
                 {a.provider === "gitea" && (
                   <button
                     className="icon"

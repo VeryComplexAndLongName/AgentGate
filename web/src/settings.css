@@ -50,6 +50,29 @@
 .credentials-dialog .http-warning {
   color: var(--error);
 }
+.connection-result {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+.connection-result dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+.connection-result :is([data-state="valid"], [data-state="allowed"]) {
+  color: var(--success);
+}
+.connection-result
+  :is([data-state="invalid"], [data-state="denied"], [data-state="blocked"]) {
+  color: var(--error);
+}
+.credentials-dialog code {
+  overflow-wrap: anywhere;
+}
 .gitea-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -89,6 +112,18 @@ a.settings-link {
   }
 }
 @media (max-width: 390px) {
+  .account > .row:first-child {
+    flex-wrap: wrap;
+  }
+  .account .grow {
+    min-width: 105px;
+  }
+  .credentials-dialog {
+    padding: 16px;
+  }
+  .credentials-dialog .actions {
+    flex-wrap: wrap;
+  }
   nav {
     gap: 0;
     justify-content: space-between;

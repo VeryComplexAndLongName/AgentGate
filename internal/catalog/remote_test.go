@@ -95,6 +95,7 @@ func TestSessions(t *testing.T) {
 	viewer.do("PUT", "settings/git/github", "{}", 403)
 	viewer.do("DELETE", "settings/git/github", "", 403)
 	viewer.do("POST", "settings/git/github/copy", "{}", 403)
+	viewer.do("POST", "settings/git/github/check", "{}", 403)
 	viewer.do("POST", "clone", "{}", 403)
 	viewer.do("GET", "clone", "", 403)
 	b.do("POST", "clone", `{"source":"https://invalid.test/a/b"}`, 400)

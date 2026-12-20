@@ -3,9 +3,44 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
+func TestPrivateCheck(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("unexpected mutation")
+		}
+		switch r.URL.RequestURI() {
+		case "/api/v1/user":
+			w.Write([]byte(`{"login":"demo"}`))
+		case "/org/demo.git/info/refs?service=git-upload-pack":
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		default:
+			t.Error("unexpected upstream path")
+		}
+	}))
+	defer server.Close()
+	relay := handler(server.URL, false)
+	req := httptest.NewRequest("GET", "/agentgate/check", nil)
+	assert := func(code int, body string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		relay.ServeHTTP(w, req)
+		if w.Code != code || strings.TrimSpace(w.Body.String()) != body {
+			t.Fatal("unexpected relay result", w.Code)
+		}
+	}
+	assert(403, "")
+	req.SetBasicAuth("sample", "test-only")
+	assert(403, "")
+	req.Header.Set("X-AgentGate-Origin", server.URL)
+	req.Header.Set("X-AgentGate-Repository", "../x")
+	assert(403, "")
+	req.Header.Set("X-AgentGate-Repository", "org/demo")
+	assert(200, `{"token":"valid","read":"allowed","write":"blocked"}`)
+}
 func TestReadOnly(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
