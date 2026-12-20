@@ -13,6 +13,8 @@ test("format streamed and saved chat messages across window sizes", async ({
   };
   const responses: Record<string, unknown> = {
     "auth/me": { user: { name: "owner", owner: true } },
+    // The catalog can request clone status before the chat route mounts.
+    clone: { enabled: false, job: { state: "" } },
     health: { platform: "linux", arch: "amd64" },
     agents: [],
     workspaces: [{ id: 1, path: "/projects/demo", agent: "codex" }],
@@ -51,12 +53,17 @@ test("format streamed and saved chat messages across window sizes", async ({
     "",
     "[blocked](javascript:alert(1)) ![diagram](/tracking.png) <img src='/beacon'>",
   ].join("\n");
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
   let finished = false;
   await page.route("**/api/v1/**", (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice("/api/v1/".length);
     if (path !== "chats/7/events")
-      return route.fulfill({ json: responses[path] ?? {} });
+      return route.fulfill({
+        json: responses[path] ?? {},
+        status: path in responses ? 200 : 404,
+      });
     const after = Number(url.searchParams.get("after"));
     const events = [
       { id: 1, kind: "user", body: "Check *build*" },
@@ -148,4 +155,5 @@ test("format streamed and saved chat messages across window sizes", async ({
       path: test.info().outputPath("chat-" + width + ".png"),
     });
   }
+  expect(errors).toEqual([]);
 });
