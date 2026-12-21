@@ -20,6 +20,17 @@ import (
 func handler(origin string, allowPush bool) http.Handler {
 	client := &http.Client{Timeout: repository.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && r.URL.RequestURI() == "/agentgate/forge" {
+			result, ok := repository.RelayForge(r.Context(), origin, r, allowPush)
+			if !ok {
+				w.WriteHeader(403)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_ = json.NewEncoder(w).Encode(result)
+			return
+		}
 		if r.Method == "GET" && r.URL.RequestURI() == "/agentgate/check" {
 			result, ok := repository.RelayAccess(r.Context(), origin, r, allowPush)
 			if !ok {

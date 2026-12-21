@@ -578,6 +578,7 @@ paths:
                     relayOrigin: { type: string, description: Only this exact Gitea origin uses the optional laptop relay. }
                     username: { type: string }
                     saved: { type: boolean }
+                    policy: { $ref: "#/components/schemas/ForgePolicy" }
                     automatic: { type: boolean }
                     unavailable: { type: boolean }
                     updated:
@@ -654,6 +655,7 @@ paths:
               properties:
                 origin: { type: string, format: uri }
                 automatic: { type: boolean }
+                policy: { $ref: "#/components/schemas/ForgePolicy" }
       responses:
         "204": { description: Settings updated }
         default: { $ref: "#/components/responses/Error" }
@@ -694,6 +696,15 @@ paths:
                 type: object
                 required: [token, read, write]
                 properties:
+                  groups:
+                    type: object
+                    description: Optional repository API access estimates from read requests, roles and token scopes. No writes performed.
+                    properties:
+                      pulls: { $ref: "#/components/schemas/ForgeAccess" }
+                      reviews: { $ref: "#/components/schemas/ForgeAccess" }
+                      actions: { $ref: "#/components/schemas/ForgeAccess" }
+                      branches: { $ref: "#/components/schemas/ForgeAccess" }
+                      merge: { $ref: "#/components/schemas/ForgeAccess" }
                   token: { type: string, enum: [valid, invalid, unknown] }
                   read: { type: string, enum: [allowed, denied, unknown] }
                   write: { type: string, enum: [allowed, denied, unknown, blocked] }
@@ -1090,6 +1101,20 @@ components:
           },
         "required": ["id", "name", "owner", "disabled"],
       }
+    ForgePolicy:
+      type: object
+      additionalProperties: false
+      description: Optional routine chat operations allowed without confirmation. Omitted policy stays unchanged on PATCH. Replacing a token clears the policy.
+      properties:
+        pulls: { type: boolean, default: false }
+        comments: { type: boolean, default: false }
+        reruns: { type: boolean, default: false }
+    ForgeAccess:
+      type: object
+      required: [read, write]
+      properties:
+        read: { type: string, enum: [allowed, denied, unknown] }
+        write: { type: string, enum: [allowed, denied, unknown, blocked] }
     Credentials:
       {
         "type": "object",

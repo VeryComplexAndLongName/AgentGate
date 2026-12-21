@@ -17,12 +17,13 @@ import (
 type Probe struct{ Origin, Repository, Username, Token string }
 
 type Access struct {
-	Token string `json:"token"`
-	Read  string `json:"read"`
-	Write string `json:"write"`
+	Groups *Permissions `json:"groups,omitempty"`
+	Token  string       `json:"token"`
+	Read   string       `json:"read"`
+	Write  string       `json:"write"`
 }
 
-var unknown = Access{"unknown", "unknown", "unknown"}
+var unknown = Access{nil, "unknown", "unknown", "unknown"}
 
 func (p Probe) ValidRepository() bool {
 	owner, name, ok := strings.Cut(strings.TrimSuffix(p.Repository, ".git"), "/")
@@ -73,6 +74,9 @@ func readAccess(r io.Reader) Access {
 	switch a.Write {
 	case "allowed", "denied", "unknown", "blocked":
 	default:
+		return unknown
+	}
+	if a.Groups != nil && !a.Groups.valid() {
 		return unknown
 	}
 	return a
@@ -147,12 +151,14 @@ func (p Probe) inspect(ctx context.Context, client *http.Client, allowPush bool)
 		return a
 	}
 	req.Header.Set("Authorization", auth)
+	scopes := ""
 	if res, e := client.Do(req); e == nil {
 		var identity struct{ Login string }
 		switch res.StatusCode {
 		case 200:
 			if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&identity) == nil && identity.Login != "" {
 				a.Token = "valid"
+				scopes = res.Header.Get("X-OAuth-Scopes")
 			}
 		case 401:
 			a.Token = "invalid"
@@ -167,6 +173,9 @@ func (p Probe) inspect(ctx context.Context, client *http.Client, allowPush bool)
 		a.Write = p.discover(ctx, client, "git-receive-pack")
 	} else {
 		a.Write = "blocked"
+	}
+	if a.Token == "valid" {
+		a.Groups = p.permissions(ctx, client, scopes, allowPush)
 	}
 	return a
 }

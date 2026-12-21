@@ -20,10 +20,10 @@ func TestGitHubProbe(t *testing.T) {
 		repo string
 		want Access
 	}{
-		{401, "team/app", Access{"invalid", "unknown", "unknown"}},
+		{401, "team/app", Access{nil, "invalid", "unknown", "unknown"}},
 		{403, "", unknown},
-		{200, "", Access{"valid", "unknown", "unknown"}},
-		{200, "team/app.git", Access{"valid", "allowed", "allowed"}},
+		{200, "", Access{nil, "valid", "unknown", "unknown"}},
+		{200, "team/app.git", Access{nil, "valid", "allowed", "allowed"}},
 	} {
 		p := Probe{GitHub, tc.repo, "", "sample-token"}
 		rt := checkRoundTrip(func(r *http.Request) *http.Response {
@@ -44,12 +44,21 @@ func TestGitHubProbe(t *testing.T) {
 					t.Fatal("git header or unexpected call")
 				}
 				w.Header().Set("Content-Type", "application/x-"+r.URL.Query().Get("service")+"-advertisement")
+			case "https://api.github.com/repos/team/app", "https://api.github.com/repos/team/app/pulls?limit=1&per_page=1", "https://api.github.com/repos/team/app/actions/runs?limit=1&per_page=1", "https://api.github.com/repos/team/app/branches?limit=1&per_page=1", "https://api.github.com/repos/team/app/issues/comments?limit=1&per_page=1":
+				w.WriteString("[]")
 			default:
 				t.Fatal("wrong destination")
 			}
 			return w.Result()
 		})
-		if got := p.direct(t.Context(), rt); got != tc.want {
+		got := p.direct(t.Context(), rt)
+		if tc.code == 200 && tc.repo != "" {
+			if got.Groups == nil || got.Groups.Pulls.Read != "allowed" || got.Groups.Pulls.Write != "unknown" {
+				t.Fatal("permissions")
+			}
+			got.Groups = nil
+		}
+		if got != tc.want {
 			t.Fatal(got)
 		}
 	}
