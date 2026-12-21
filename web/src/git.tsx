@@ -417,7 +417,10 @@ function GitDialog({
                   )}
                 </>
               ) : (
-                <p>Add a GitHub or Gitea remote to synchronize this branch.</p>
+                <p>
+                  Add a GitHub, GitLab or Gitea remote to synchronize this
+                  branch.
+                </p>
               )}
               <details open={!current}>
                 <summary>Add remote</summary>

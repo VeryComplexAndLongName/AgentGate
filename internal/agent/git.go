@@ -67,7 +67,7 @@ func GitTool(ctx context.Context, call GitCall, forge ...ForgeCall) (string, fun
 			result["instructions"] = GitInstructions
 		case "ping":
 		case "tools/list":
-			result["tools"] = []object{{"name": "workspace_git", "description": "Use saved GitHub or Gitea access on an existing remote of this workspace. Check access without writing, pull fast-forward only, or push the current branch after owner approval. No tokens or URLs.",
+			result["tools"] = []object{{"name": "workspace_git", "description": "Use saved GitHub, GitLab.com or Gitea access on an existing remote of this workspace. Check access without writing, pull fast-forward only, or push the current branch after owner approval. No tokens or URLs.",
 				"inputSchema": object{"type": "object", "additionalProperties": false, "required": []string{"action", "remote"}, "properties": object{"action": object{"type": "string", "enum": []string{"check", "pull", "push"}}, "remote": object{"type": "string", "description": "Existing Git remote name such as origin"}}}}}
 			if len(forge) == 1 {
 				result["tools"] = append(result["tools"].([]object), forgeTools()...)
