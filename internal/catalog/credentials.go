@@ -29,15 +29,16 @@ type gitAccounts struct {
 }
 type gitSecret struct{ Username, Token string }
 type gitAccount struct {
-	Provider      string `json:"provider"`
-	Origin        string `json:"origin"`
-	Username      string `json:"username"`
-	Saved         bool   `json:"saved"`
-	Automatic     bool   `json:"automatic"`
-	Unavailable   bool   `json:"unavailable"`
-	Updated       int64  `json:"updated"`
-	DefaultOrigin string `json:"defaultOrigin,omitempty"`
-	RelayOrigin   string `json:"relayOrigin,omitempty"`
+	Policy        forgePolicy `json:"policy"`
+	Provider      string      `json:"provider"`
+	Origin        string      `json:"origin"`
+	Username      string      `json:"username"`
+	Saved         bool        `json:"saved"`
+	Automatic     bool        `json:"automatic"`
+	Unavailable   bool        `json:"unavailable"`
+	Updated       int64       `json:"updated"`
+	DefaultOrigin string      `json:"defaultOrigin,omitempty"`
+	RelayOrigin   string      `json:"relayOrigin,omitempty"`
 }
 
 const keyError = "Cannot open saved Git credentials. Check the server key or replace the credential in Settings."
@@ -108,7 +109,7 @@ func (g *gitAccounts) read(a gitAccount) (gitAccount, gitSecret, error) {
 	var secret gitSecret
 	var encrypted []byte
 	var origin string
-	err := g.db.QueryRow("SELECT origin,encrypted,automatic,updated FROM git_credentials WHERE provider=?", a.Provider).Scan(&origin, &encrypted, &a.Automatic, &a.Updated)
+	err := g.db.QueryRow("SELECT origin,encrypted,automatic,updated,coalesce(pulls,0),coalesce(comments,0),coalesce(reruns,0) FROM git_credentials LEFT JOIN forge_policy USING(provider) WHERE provider=?", a.Provider).Scan(&origin, &encrypted, &a.Automatic, &a.Updated, &a.Policy.Pulls, &a.Policy.Comments, &a.Policy.Reruns)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, secret, nil
 	}
@@ -213,6 +214,7 @@ func (g *gitAccounts) routes(m *http.ServeMux, auth *access) {
 		a := g.provider(r.PathValue("provider"))
 		var in struct {
 			Automatic *bool
+			Policy    *forgePolicy
 			Origin    string
 		}
 		if !decode(w, r, &in) {
@@ -222,13 +224,29 @@ func (g *gitAccounts) routes(m *http.ServeMux, auth *access) {
 			fail(w, 400, "Check the provider and automatic use setting.")
 			return
 		}
-		result, err := g.db.Exec("UPDATE git_credentials SET automatic=? WHERE provider=? AND origin=?", *in.Automatic, a.Provider, a.Origin)
+		tx, err := g.db.Begin()
+		if err != nil {
+			dbError(w)
+			return
+		}
+		defer tx.Rollback()
+		result, err := tx.Exec("UPDATE git_credentials SET automatic=? WHERE provider=? AND origin=?", *in.Automatic, a.Provider, a.Origin)
 		if err != nil {
 			dbError(w)
 			return
 		}
 		if n, _ := result.RowsAffected(); n == 0 {
 			fail(w, 404, "Credential not found.")
+			return
+		}
+		if p := in.Policy; p != nil {
+			if _, err = tx.Exec("INSERT OR REPLACE INTO forge_policy(provider,pulls,comments,reruns) VALUES(?,?,?,?)", a.Provider, p.Pulls, p.Comments, p.Reruns); err != nil {
+				dbError(w)
+				return
+			}
+		}
+		if tx.Commit() != nil {
+			dbError(w)
 			return
 		}
 		w.WriteHeader(204)

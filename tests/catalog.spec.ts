@@ -163,7 +163,12 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     });
     await route.fulfill({
       json: github
-        ? { token: "valid", read: "allowed", write: "denied" }
+        ? {
+            token: "valid",
+            read: "allowed",
+            write: "denied",
+            groups: { pulls: { read: "allowed", write: "unknown" } },
+          }
         : { token: "invalid", read: "unknown", write: "unknown" },
     });
   });
@@ -184,7 +189,17 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await modal.getByRole("button", { name: "Save credentials" }).click();
   await expect(gitAccount.getByText("demo-user")).toBeVisible();
   await page.reload();
-  const automatic = gitAccount.getByRole("checkbox");
+  const automatic = gitAccount.getByRole("checkbox", {
+    name: /Automatically use GitHub/,
+  });
+  await gitAccount.getByText("Chat permissions").click();
+  const comments = gitAccount.getByLabel("Post comments and review notes");
+  await expect(comments).not.toBeChecked();
+  await comments.click();
+  await expect(comments).toBeChecked();
+  await page.reload();
+  await gitAccount.getByText("Chat permissions").click();
+  await expect(comments).toBeChecked();
   await expect(automatic).toBeChecked();
   await automatic.click();
   await expect(automatic).not.toBeChecked();
@@ -199,6 +214,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     "Allowed",
     "Unavailable",
   ]);
+  await expect(
+    modal.getByRole("row", { name: /Pull requests Allowed Unverified/ }),
+  ).toBeVisible();
   await repository.fill("team/other");
   await expect(modal.getByRole("definition")).toHaveCount(0);
   await modal.getByRole("button", { name: "Close" }).click();

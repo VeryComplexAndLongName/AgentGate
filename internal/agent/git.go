@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 	"io"
 	"net"
 	"net/http"
@@ -17,7 +18,7 @@ type object = map[string]any
 
 // GitTool serves stateless Streamable HTTP MCP. The unguessable route is
 // valid for this turn only. No provider credentials cross this boundary.
-func GitTool(ctx context.Context, call GitCall) (string, func(), error) {
+func GitTool(ctx context.Context, call GitCall, forge ...ForgeCall) (string, func(), error) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
@@ -68,6 +69,9 @@ func GitTool(ctx context.Context, call GitCall) (string, func(), error) {
 		case "tools/list":
 			result["tools"] = []object{{"name": "workspace_git", "description": "Use saved GitHub or Gitea access on an existing remote of this workspace. Check access without writing, pull fast-forward only, or push the current branch after owner approval. No tokens or URLs.",
 				"inputSchema": object{"type": "object", "additionalProperties": false, "required": []string{"action", "remote"}, "properties": object{"action": object{"type": "string", "enum": []string{"check", "pull", "push"}}, "remote": object{"type": "string", "description": "Existing Git remote name such as origin"}}}}}
+			if len(forge) == 1 {
+				result["tools"] = append(result["tools"].([]object), forgeTools()...)
+			}
 		case "tools/call":
 			var args struct{ Action, Remote string }
 			d := json.NewDecoder(strings.NewReader(string(msg.Params.Arguments)))
@@ -78,6 +82,19 @@ func GitTool(ctx context.Context, call GitCall) (string, func(), error) {
 				defer gate.Unlock()
 				if ctx.Err() == nil {
 					text, ok = call(r.Context(), args.Action, args.Remote)
+				}
+			}
+			if len(forge) == 1 && repository.ForgeActions[msg.Params.Name] != nil {
+				var q repository.ForgeRequest
+				q.Tool = msg.Params.Name
+				if d.Decode(&q.Args) == nil && d.Decode(new(any)) == io.EOF && q.Valid() {
+					gate.Lock()
+					defer gate.Unlock()
+					if ctx.Err() == nil {
+						text, ok = forge[0](r.Context(), q)
+					}
+				} else {
+					text = "Check action, remote and required parameters in the tool description."
 				}
 			}
 			result["content"] = []object{{"type": "text", "text": text}}

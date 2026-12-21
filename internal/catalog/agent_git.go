@@ -39,6 +39,8 @@ func (s *chats) withGit(ctx context.Context, run *active, r chatagent.Request, i
 	original := r
 	url, closeTool, err := chatagent.GitTool(ctx, func(c context.Context, action, remote string) (string, bool) {
 		return s.agentGit(c, run, original, action, remote)
+	}, func(c context.Context, q repository.ForgeRequest) (string, bool) {
+		return s.agentForge(c, run, original, q)
 	})
 	if err != nil {
 		return errors.New("Cannot start the private Git tool.")

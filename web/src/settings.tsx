@@ -20,7 +20,14 @@ export type DeepStatus = {
   updated: number;
   unavailable: boolean;
 };
+type Policy = { pulls: boolean; comments: boolean; reruns: boolean };
+const policies = {
+  pulls: "Create, edit and close PRs",
+  comments: "Post comments and review notes",
+  reruns: "Rerun CI",
+};
 type Account = {
+  policy?: Policy;
   enabled?: boolean;
   provider: "github" | "gitea" | "deepseek";
   origin: string;
@@ -79,7 +86,18 @@ export function AccountHint({ account }: { account: Account }) {
 }
 type Action = "edit" | "copy" | "delete" | "server" | "check";
 type Access = "allowed" | "denied" | "unknown";
+const groups = {
+  pulls: "Pull requests",
+  reviews: "Comments / reviews",
+  actions: "Actions CI",
+  branches: "Branches",
+  merge: "Merge",
+};
 type Connection = {
+  groups?: Record<
+    keyof typeof groups,
+    { read: Access; write: Access | "blocked" }
+  >;
   token: "valid" | "invalid" | "unknown";
   read: Access;
   write: Access | "blocked";
@@ -115,6 +133,36 @@ function ConnectionResult({
           {skipped ? "Not checked" : labels[result.write]}
         </dd>
       </dl>
+      {!skipped && result.groups && (
+        <>
+          <table className="permission-table">
+            <caption>Repository API permissions</caption>
+            <thead>
+              <tr>
+                <th>Operation</th>
+                <th>Read</th>
+                <th>Write</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(Object.keys(groups) as (keyof typeof groups)[]).map((key) => {
+                const info = result.groups?.[key];
+                return (
+                  <tr key={key}>
+                    <th scope="row">{groups[key]}</th>
+                    <td>{labels[info?.read ?? "unknown"]}</td>
+                    <td>{labels[info?.write ?? "unknown"]}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p>
+            Write estimates use reported scopes and repository roles. No writes
+            were attempted. Branch and review rules still apply.
+          </p>
+        </>
+      )}
       {result.token === "invalid" ? (
         <p>Replace the token and try again.</p>
       ) : (
@@ -517,13 +565,20 @@ export function Settings() {
   useEffect(() => {
     void load();
   }, []);
-  async function toggle(account: Account) {
+  async function toggle(account: Account, key?: keyof Policy) {
     setBusy(true);
     setNotice("");
     try {
       await send(
         endpoint + "/" + account.provider,
-        { automatic: !account.automatic, origin: account.origin },
+        {
+          automatic: key ? account.automatic : !account.automatic,
+          origin: account.origin,
+          policy:
+            key && account.policy
+              ? { ...account.policy, [key]: !account.policy[key] }
+              : undefined,
+        },
         "PATCH",
       );
       await load();
@@ -549,7 +604,8 @@ export function Settings() {
       </div>
       <p className="note">
         AgentGate encrypts credentials on the server. Git credentials apply to
-        clone, pull and push. A one-time token overrides the saved account.
+        Git transfers and repository tools in chat. One-time tokens only apply
+        to manual transfers.
       </p>
       {error && <p role="alert">{error}</p>}
       {notice && (
@@ -670,6 +726,28 @@ export function Settings() {
                     />
                     Use automatically
                   </label>
+                )}
+                {a.provider !== "deepseek" && a.policy && (
+                  <details className="chat-policy">
+                    <summary>Chat permissions</summary>
+                    <p>Allow without asking when automatic use is on</p>
+                    {(Object.keys(policies) as (keyof Policy)[]).map((key) => (
+                      <label key={key}>
+                        <input
+                          type="checkbox"
+                          checked={a.policy?.[key] ?? false}
+                          disabled={busy || !a.automatic}
+                          onChange={() => toggle(a, key)}
+                        />
+                        {policies[key]}
+                      </label>
+                    ))}
+                    <small>
+                      Approvals, merges and branch changes always require
+                      confirmation. Replacing the token resets these
+                      permissions.
+                    </small>
+                  </details>
                 )}
               </div>
             ) : (

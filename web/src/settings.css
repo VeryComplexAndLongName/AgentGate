@@ -1,3 +1,33 @@
+.chat-policy {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.chat-policy summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+.chat-policy label {
+  padding: 5px 0;
+}
+.permission-table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 14px;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+.permission-table caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.permission-table :is(th, td) {
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 3px;
+}
 .account.card {
   max-width: none;
   padding: 18px 22px;
