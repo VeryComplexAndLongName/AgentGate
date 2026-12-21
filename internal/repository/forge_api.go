@@ -380,16 +380,38 @@ func (f *forgeClient) write(q ForgeRequest) ForgeResult {
 		return refused(e.Error())
 	}
 	var result struct {
-		Number, ID int64
-		SHA        string
-		Merged     bool
-		URL        string `json:"html_url"`
+		Number int64  `json:"number,omitempty"`
+		ID     int64  `json:"id,omitempty"`
+		SHA    string `json:"sha,omitempty"`
+		Merged bool   `json:"merged,omitempty"`
+		URL    string `json:"html_url,omitempty"`
 	}
 	if len(b) > 0 {
 		_ = json.Unmarshal(b, &result)
 	}
-	if q.Tool == "workspace_merge" && f.github && !result.Merged {
-		return refused("Provider did not confirm merge.")
+	if q.Tool == "workspace_merge" {
+		result.Number = a.Number
+		if !f.github {
+			// A successful Gitea merge can have an empty body. Only retry
+			// the read manually, never the mutation.
+			var receipt struct {
+				Number int64
+				Merged bool
+				SHA    string `json:"merge_commit_sha"`
+				URL    string `json:"html_url"`
+			}
+			if err := f.get(prPath(a), &receipt); err != nil || receipt.Number != a.Number || !receipt.Merged {
+				return unverifiedMerge(a.Number)
+			}
+			result.Merged, result.SHA, result.URL = true, receipt.SHA, receipt.URL
+		}
+		if !result.Merged {
+			return unverifiedMerge(a.Number)
+		}
 	}
 	return output(fields{"accepted": a.Action, "result": result}, nil)
+}
+
+func unverifiedMerge(number int64) ForgeResult {
+	return refused(fmt.Sprintf("Merge request accepted but result unverified. Inspect PR %d. Do not retry the merge.", number))
 }
