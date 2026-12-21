@@ -9,6 +9,7 @@ type Job = {
   workspace?: Workspace;
 };
 type Info = { enabled: boolean; gitea: string; relay: boolean; job: Job };
+const gitlab = "https://gitlab.com";
 const github = "https://github.com";
 export function CloneRepository({ refresh }: { refresh: () => Promise<void> }) {
   const [info, setInfo] = useState<Info>(),
@@ -156,6 +157,7 @@ function CloneDialog({
             }}
           >
             <option value={github}>GitHub</option>
+            <option value={gitlab}>GitLab</option>
             {info.gitea && <option value={info.gitea}>Gitea</option>}
           </select>
         </label>
@@ -165,12 +167,19 @@ function CloneDialog({
             autoFocus
             required
             value={path}
-            placeholder={provider + "/owner/project.git"}
+            placeholder={
+              provider +
+              (provider === gitlab
+                ? "/group/subgroup/project.git"
+                : "/owner/project.git")
+            }
             onChange={(e) => {
               const value = e.target.value;
               setPath(value);
               if (info.gitea && value.trim().startsWith(info.gitea + "/"))
                 setProvider(info.gitea);
+              else if (value.trim().startsWith(gitlab + "/"))
+                setProvider(gitlab);
               else if (value.trim().startsWith(github + "/"))
                 setProvider(github);
             }}
@@ -190,7 +199,7 @@ function CloneDialog({
             }
           />
         </label>
-        {provider !== github && info.relay && (
+        {provider === info.gitea && info.relay && (
           <p className="note">
             Keep the laptop connected to the Gitea network until the transfer
             finishes.
@@ -215,8 +224,9 @@ function CloneDialog({
               name="username"
               autoComplete="off"
               placeholder={
-                provider === github
-                  ? "Optional for GitHub"
+                provider !== info.gitea
+                  ? "Optional for " +
+                    (provider === gitlab ? "GitLab" : "GitHub")
                   : "Required with a Gitea token"
               }
             />

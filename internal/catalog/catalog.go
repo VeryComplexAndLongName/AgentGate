@@ -41,7 +41,42 @@ func Open(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = migrateGitAccounts(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return db, nil
+}
+
+// SQLite CHECK constraints require rebuilding the table. Preserve the child
+// rows before dropping the old table since foreign keys cascade on delete.
+func migrateGitAccounts(db *sql.DB) error {
+	var ddl string
+	if err := db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name='git_credentials'").Scan(&ddl); err != nil {
+		return err
+	}
+	if strings.Contains(ddl, "'gitlab'") {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`
+ CREATE TEMP TABLE old_accounts AS SELECT * FROM git_credentials;
+ CREATE TEMP TABLE old_policy AS SELECT * FROM forge_policy;
+ DROP TABLE forge_policy;
+ DROP TABLE git_credentials;
+ ` + gitAccountSchema + `
+ INSERT INTO git_credentials SELECT provider,origin,encrypted,automatic,updated FROM old_accounts;
+ INSERT INTO forge_policy SELECT provider,pulls,comments,reruns FROM old_policy;
+ DROP TABLE old_policy;
+ DROP TABLE old_accounts;`)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func respond(w http.ResponseWriter, code int, v any) {

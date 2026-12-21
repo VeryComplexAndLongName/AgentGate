@@ -551,7 +551,7 @@ paths:
   /settings/git:
     get:
       operationId: gitAccounts
-      description: Owner only. Metadata for GitHub and the configured Gitea service, without tokens.
+      description: Owner only. Metadata for GitHub, GitLab.com and the configured Gitea service, without tokens.
       responses:
         "200":
           description: Git accounts
@@ -572,7 +572,7 @@ paths:
                       updated,
                     ]
                   properties:
-                    provider: { type: string, enum: [github, gitea] }
+                    provider: { type: string, enum: [github, gitlab, gitea] }
                     origin: { type: string }
                     defaultOrigin: { type: string, description: Deployment default for Gitea if configured. }
                     relayOrigin: { type: string, description: Only this exact Gitea origin uses the optional laptop relay. }
@@ -613,7 +613,7 @@ paths:
       - name: provider
         in: path
         required: true
-        schema: { type: string, enum: [github, gitea] }
+        schema: { type: string, enum: [github, gitlab, gitea] }
     put:
       description: Owner only. Save or replace credentials for the exact configured origin. Gitea requires a username.
       operationId: saveGitAccount
@@ -671,7 +671,7 @@ paths:
       - name: provider
         in: path
         required: true
-        schema: { type: string, enum: [github, gitea] }
+        schema: { type: string, enum: [github, gitlab, gitea] }
     post:
       operationId: checkGitConnection
       description: Owner only. Check the saved token and optional repository using Git service discovery without updating refs. Branch policies still apply.
@@ -686,7 +686,7 @@ paths:
               required: [origin]
               properties:
                 origin: { type: string, format: uri }
-                repository: { type: string, description: Owner/name or clean URL on the configured origin. Omit for authentication only. }
+                repository: { type: string, description: Owner/name, GitLab group/subgroup/project or clean URL on the configured origin. Omit for authentication only. }
       responses:
         "200":
           description: Unknown indicates an inconclusive or skipped check. Blocked indicates a read-only relay. Denied can include a missing or hidden repository.
@@ -718,7 +718,7 @@ paths:
       - name: provider
         in: path
         required: true
-        schema: { type: string, enum: [github, gitea] }
+        schema: { type: string, enum: [github, gitlab, gitea] }
     post:
       description: Owner only. Verify the current AgentGate password for each copy. Failed attempts are rate limited.
       operationId: copyGitToken
@@ -765,7 +765,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: cloneRepository
-      description: Clone a GitHub or configured Gitea project and register a Codex workspace. A supplied token overrides automatic credentials.
+      description: Clone a GitHub, GitLab.com or configured Gitea project and register a Codex workspace. A supplied token overrides automatic credentials.
       security: [{ session: [], writeHeader: [] }]
       requestBody:
         required: true

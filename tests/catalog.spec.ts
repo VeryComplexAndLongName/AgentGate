@@ -31,6 +31,11 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   const clone = page.getByRole("dialog");
   await clone
     .getByLabel("Repository URL or owner/repository")
+    .fill("https://gitlab.com/org/sub/demo.git");
+  await expect(clone.getByLabel("Provider")).toHaveValue("https://gitlab.com");
+  await clone.getByLabel("Provider").selectOption("https://github.com");
+  await clone
+    .getByLabel("Repository URL or owner/repository")
     .fill("https://unsupported.invalid/org/repo");
   await clone.getByRole("button", { name: "Clone", exact: true }).click();
   await expect(clone.getByRole("alert")).toBeVisible();
@@ -132,6 +137,26 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("link", { name: "Settings" }).click();
   const gitAccount = page.getByRole("region", { name: "GitHub" });
   const gitea = page.getByRole("region", { name: "Gitea", exact: true });
+  const gitlab = page.getByRole("region", { name: "GitLab", exact: true });
+  await gitlab.getByRole("button", { name: "Add GitLab credentials" }).click();
+  await modal
+    .getByLabel("Access token", { exact: true })
+    .fill("sample-lab-token");
+  await modal.getByRole("button", { name: "Save credentials" }).click();
+  await expect(
+    gitlab.getByLabel("Automatically use GitLab credentials"),
+  ).toBeChecked();
+  await gitlab.getByText("Chat permissions").click();
+  await expect(
+    gitlab.getByLabel("Create, edit and close MRs"),
+  ).not.toBeChecked();
+  await gitlab
+    .getByRole("button", { name: "Delete GitLab credentials" })
+    .click();
+  await modal.getByRole("button", { name: "Delete credentials" }).click();
+  await expect(
+    gitlab.getByRole("button", { name: "Add GitLab credentials" }),
+  ).toBeVisible();
   const editServer = gitea.getByRole("button", { name: "Edit Gitea server" });
   await editServer.click();
   await modal.getByLabel("Server address").fill("git.example.org");

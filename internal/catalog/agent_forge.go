@@ -43,10 +43,7 @@ func (s *chats) forgeTarget(folder, remote string) (target, bool) {
 		if cfg.Normalize(&r) != nil {
 			return target{}, false
 		}
-		a := gitAccount{Provider: "gitea", Origin: cfg.Gitea}
-		if strings.HasPrefix(r.Source, repository.GitHub+"/") {
-			a = gitAccount{Provider: "github", Origin: repository.GitHub}
-		}
+		a := accountFor(cfg, r.Source)
 		a, secret, e := s.accounts.read(a)
 		if e != nil || !a.Saved || !a.Automatic || a.Unavailable || secret.Token == "" {
 			return target{}, false

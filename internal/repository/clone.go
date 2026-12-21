@@ -29,6 +29,17 @@ type Request struct {
 }
 
 const GitHub = "https://github.com"
+const GitLab = "https://gitlab.com"
+
+// Match the full, canonical origin before resolving any saved credential.
+func (cfg Config) Origin(source string) string {
+	for _, host := range []string{GitHub, GitLab, cfg.Gitea} {
+		if host != "" && strings.HasPrefix(source, host+"/") {
+			return host
+		}
+	}
+	return ""
+}
 
 var segment = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,119}$`)
 
@@ -48,7 +59,7 @@ var hostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?
 
 func validHost(u *url.URL) bool {
 	host := u.Hostname()
-	if host == "" || len(host) > 253 || strings.EqualFold(host, "github.com") || strings.HasSuffix(u.Host, ":") {
+	if host == "" || len(host) > 253 || strings.EqualFold(host, "github.com") || strings.EqualFold(host, "gitlab.com") || strings.HasSuffix(u.Host, ":") {
 		return false
 	}
 	if port := u.Port(); port != "" {
@@ -91,16 +102,14 @@ func (cfg Config) Normalize(r *Request) error {
 		return errors.New("Repository cloning is not configured.")
 	}
 	source := strings.TrimSpace(r.Source)
-	host := GitHub
-	if cfg.Gitea != "" && strings.HasPrefix(source, cfg.Gitea+"/") {
-		host = cfg.Gitea
-	}
-	path, ok := strings.CutPrefix(source, host+"/")
-	owner, name, split := strings.Cut(strings.TrimSuffix(path, ".git"), "/")
-	if !ok || !split || !ValidName(owner) || !ValidName(name) {
+	host := cfg.Origin(source)
+	path := strings.TrimPrefix(source, host+"/")
+	if host == "" || !(Probe{Origin: host, Repository: path}).ValidRepository() {
 		return errors.New("Use the configured repository URL with an owner and repository name.")
 	}
-	r.Source = host + "/" + owner + "/" + name + ".git"
+	path = strings.TrimSuffix(path, ".git")
+	name := path[strings.LastIndexByte(path, '/')+1:]
+	r.Source = host + "/" + path + ".git"
 	r.Folder = strings.TrimSpace(r.Folder)
 	if r.Folder == "" {
 		r.Folder = name
@@ -115,7 +124,7 @@ func ValidateCredentials(host, username, token string) error {
 	if len(token) > 1024 || strings.ContainsAny(token, "\x00\r\n ") || len(username) > 120 || strings.ContainsAny(username, ":\r\n\x00") {
 		return errors.New("Invalid Git credentials.")
 	}
-	if token != "" && host != GitHub && username == "" {
+	if token != "" && host != GitHub && host != GitLab && username == "" {
 		return errors.New("Enter your Gitea username with the access token.")
 	}
 	return nil

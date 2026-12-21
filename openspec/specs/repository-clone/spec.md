@@ -7,7 +7,7 @@ Clone a trusted remote project through the authenticated UI.
 ## Requirements
 
 ### Requirement: Owner-controlled repository cloning
-The service SHALL accept GitHub and configured Gitea repositories from the owner only and clone into a new directory under the project root.
+The service SHALL accept GitHub, GitLab.com and configured Gitea repositories from the owner only and clone into a new directory under the project root.
 
 #### Scenario: Successful clone
 - **WHEN** Git finishes cloning a valid repository
@@ -28,3 +28,7 @@ The service SHALL accept GitHub and configured Gitea repositories from the owner
 #### Scenario: Relay check
 - **WHEN** the private relay receives an authenticated credential check
 - **THEN** it returns only diagnostic states for its configured host and respects the relay push policy
+
+#### Scenario: Nested namespace
+- **WHEN** the owner clones a GitLab.com project in a subgroup
+- **THEN** the complete validated namespace is retained and the project name supplies the default folder

@@ -113,7 +113,7 @@ func (q ForgeRequest) Policy() string {
 }
 
 func (cfg Config) Forge(ctx context.Context, p Probe, q ForgeRequest) ForgeResult {
-	if cfg.Check() != nil || p.Origin == "" || (p.Origin != GitHub && p.Origin != cfg.Gitea) || !p.ValidRepository() || p.Token == "" || ValidateCredentials(p.Origin, p.Username, p.Token) != nil || !q.Valid() {
+	if cfg.Check() != nil || p.Origin == "" || (p.Origin != GitHub && p.Origin != GitLab && p.Origin != cfg.Gitea) || !p.ValidRepository() || p.Token == "" || ValidateCredentials(p.Origin, p.Username, p.Token) != nil || !q.Valid() {
 		return refused("Invalid repository operation. Check the tool parameters.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
@@ -179,7 +179,7 @@ func RelayForge(ctx context.Context, origin string, r *http.Request, allowPush b
 	var q ForgeRequest
 	d := json.NewDecoder(io.LimitReader(r.Body, 32768))
 	d.DisallowUnknownFields()
-	if !ok || token == "" || origin == GitHub || r.Header.Get("X-AgentGate-Origin") != origin || ValidateCredentials(origin, user, token) != nil || !p.ValidRepository() || d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || !q.Valid() {
+	if !ok || token == "" || origin == GitHub || origin == GitLab || r.Header.Get("X-AgentGate-Origin") != origin || ValidateCredentials(origin, user, token) != nil || !p.ValidRepository() || d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || !q.Valid() {
 		return unavailableAPI, false
 	}
 	if !allowPush && q.Policy() != "" {
@@ -190,6 +190,9 @@ func RelayForge(ctx context.Context, origin string, r *http.Request, allowPush b
 
 func (p Probe) cleanResult(r ForgeResult) ForgeResult {
 	r.Text = strings.ReplaceAll(r.Text, p.Token, "[redacted]")
+	if p.Origin == GitLab {
+		r.Text = gitlabSecret.ReplaceAllString(r.Text, "[redacted]")
+	}
 	if strings.Contains(r.Revision, p.Token) {
 		return unavailableAPI
 	}
