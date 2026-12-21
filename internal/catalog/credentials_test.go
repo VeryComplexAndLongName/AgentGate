@@ -27,6 +27,8 @@ func TestCheckSavedConnection(t *testing.T) {
 				t.Error("missing identity credential")
 			}
 			w.Write([]byte(`{"login":"demo","private":"test-only"}`))
+		case "/api/v1/repos/team/app", "/api/v1/repos/team/app/pulls?limit=1&per_page=1", "/api/v1/repos/team/app/actions/runs?limit=1&per_page=1", "/api/v1/repos/team/app/branches?limit=1&per_page=1", "/api/v1/repos/team/app/issues/comments?limit=1&per_page=1":
+			w.Write([]byte("[]"))
 		case "/team/app.git/info/refs?service=git-upload-pack":
 			u, p, _ := r.BasicAuth()
 			if u != "demo" || p != "test-only" {
@@ -62,7 +64,7 @@ func TestCheckSavedConnection(t *testing.T) {
 	}
 	for _, repo := range []string{"team/app", upstream.URL + "/team/app.git"} {
 		got := b.do("POST", path, origin+`,"repository":"`+repo+`"}`, 200)
-		if strings.TrimSpace(got) != `{"token":"valid","read":"allowed","write":"denied"}` {
+		if !strings.Contains(got, `"token":"valid","read":"allowed","write":"denied"`) || !strings.Contains(got, `"groups"`) || strings.Contains(got, "test-only") {
 			t.Fatal("unexpected access response")
 		}
 	}

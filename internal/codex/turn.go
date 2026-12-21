@@ -133,7 +133,7 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 	startTimeout := time.NewTimer(60 * time.Second)
 	defer startTimeout.Stop()
 	var pending json.RawMessage
-	var mcp bool
+
 	var question, approvalID string
 	var text strings.Builder
 	seen := map[string]bool{}
@@ -147,7 +147,7 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 		text.Reset()
 		return r.Event("delta", s)
 	}
-	clear := func() { pending = nil; question = ""; mcp = false; r.Pending(nil) }
+	clear := func() { pending = nil; question = ""; r.Pending(nil) }
 	defer clear()
 	for {
 		select {
@@ -178,12 +178,6 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 				decision = "accept"
 			}
 			result := Object{"decision": decision}
-			if mcp {
-				result = Object{"action": decision}
-				if d.Accept {
-					result["content"] = Object{}
-				}
-			}
 			if question != "" {
 				result = Object{"answers": Object{question: Object{"answers": []string{d.Answer}}}}
 			}
@@ -239,16 +233,15 @@ func (c *Client) Run(ctx context.Context, r Request, decisions <-chan Decision) 
 				a := &Approval{ID: rand.Text()}
 				switch p.Method {
 				case "mcpServer/elicitation/request":
-					if r.GitURL == "" || v.ServerName != "agentgate" || v.Mode != "form" || v.Meta.Kind != "mcp_tool_call" || !strings.Contains(v.Message, `"workspace_git"`) {
+					if r.GitURL == "" || v.ServerName != "agentgate" || v.Mode != "form" || v.Meta.Kind != "mcp_tool_call" || !agent.ManagedToolPrompt(v.Message) {
 						_ = c.reject(p.ID)
 						continue
 					}
-					mcp = true
-					a.Kind = "Git tool"
-					a.Detail = "Allow Codex to call workspace_git?\n" + v.Meta.Args.Action + " " + v.Meta.Args.Remote
-					if v.Meta.Args.Action != "check" {
-						a.Detail += "\nReview the branch and commit separately before transfer."
+					// The private server handles authorization and any owner decision.
+					if err := c.write.Encode(Object{"id": p.ID, "result": Object{"action": "accept", "content": Object{}}}); err != nil {
+						return err
 					}
+					continue
 				case "item/commandExecution/requestApproval":
 					if v.Command == "" {
 						_ = c.reject(p.ID)

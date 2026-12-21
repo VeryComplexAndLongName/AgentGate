@@ -15,6 +15,8 @@ func TestPrivateCheck(t *testing.T) {
 		switch r.URL.RequestURI() {
 		case "/api/v1/user":
 			w.Write([]byte(`{"login":"demo"}`))
+		case "/api/v1/repos/org/demo", "/api/v1/repos/org/demo/pulls?limit=1&per_page=1", "/api/v1/repos/org/demo/actions/runs?limit=1&per_page=1", "/api/v1/repos/org/demo/branches?limit=1&per_page=1", "/api/v1/repos/org/demo/issues/comments?limit=1&per_page=1":
+			w.Write([]byte("[]"))
 		case "/org/demo.git/info/refs?service=git-upload-pack":
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
 		default:
@@ -28,7 +30,7 @@ func TestPrivateCheck(t *testing.T) {
 		t.Helper()
 		w := httptest.NewRecorder()
 		relay.ServeHTTP(w, req)
-		if w.Code != code || strings.TrimSpace(w.Body.String()) != body {
+		if w.Code != code || !strings.Contains(w.Body.String(), body) || strings.Contains(w.Body.String(), "test-only") {
 			t.Fatal("unexpected relay result", w.Code)
 		}
 	}
@@ -39,7 +41,7 @@ func TestPrivateCheck(t *testing.T) {
 	req.Header.Set("X-AgentGate-Repository", "../x")
 	assert(403, "")
 	req.Header.Set("X-AgentGate-Repository", "org/demo")
-	assert(200, `{"token":"valid","read":"allowed","write":"blocked"}`)
+	assert(200, `"token":"valid","read":"allowed","write":"blocked"}`)
 }
 func TestReadOnly(t *testing.T) {
 	calls := 0

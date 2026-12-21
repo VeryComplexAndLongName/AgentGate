@@ -55,7 +55,7 @@ func (t *turn) activity(p packet) error {
 			body += "\n" + string(u.RawInput)
 		}
 		t.tools[u.ToolCallID] = a
-		if a.title == "mcp__agentgate__workspace_git" {
+		if agent.ManagedActivity(a.title) {
 			return nil
 		}
 		if err := emit(kind, body); err != nil {
@@ -83,7 +83,7 @@ func (t *turn) activity(p packet) error {
 	done := u.Status == "completed" || u.Status == "failed"
 	if done {
 		delete(t.tools, u.ToolCallID)
-		if a.title == "mcp__agentgate__workspace_git" && (u.Status == "completed" || strings.Contains(output.String(), "Transfer denied or expired.")) {
+		if agent.ManagedActivity(a.title) && (u.Status == "completed" || strings.Contains(output.String(), "Transfer denied or expired.")) {
 			return nil
 		}
 		if a.edit && a.path != "" && !hasDiff && u.Status == "completed" && t.req.FileDiff != nil {

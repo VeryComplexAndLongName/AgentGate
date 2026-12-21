@@ -38,6 +38,12 @@ CREATE TABLE IF NOT EXISTS git_credentials(
  provider TEXT PRIMARY KEY CHECK(provider IN ('github','gitea')),
  origin TEXT NOT NULL, encrypted BLOB NOT NULL, automatic INTEGER NOT NULL, updated INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS forge_policy(
+ provider TEXT PRIMARY KEY REFERENCES git_credentials(provider) ON DELETE CASCADE,
+ pulls INTEGER NOT NULL, comments INTEGER NOT NULL, reruns INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS reset_forge_policy AFTER UPDATE OF encrypted ON git_credentials
+ BEGIN DELETE FROM forge_policy WHERE provider=NEW.provider; END;
 CREATE TABLE IF NOT EXISTS deepseek_key(
  id INTEGER PRIMARY KEY CHECK(id=1), encrypted BLOB NOT NULL, updated INTEGER NOT NULL
 );
