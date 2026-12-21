@@ -7,7 +7,7 @@ Avoid repeat token entry without sharing credentials between services or users.
 ## Requirements
 
 ### Requirement: Private credential settings
-Only the owner SHALL save, replace or remove encrypted credentials separately for GitHub and the configured Gitea origin. Ordinary reads SHALL never return the token. Only an explicit copy request with fresh owner password verification SHALL return it.
+Only the owner SHALL save, replace or remove encrypted credentials separately for GitHub, GitLab.com and the configured Gitea origin. Ordinary reads SHALL never return the token. Only an explicit copy request with fresh owner password verification SHALL return it.
 
 #### Scenario: Settings after restart
 - **WHEN** the server restarts with its private key and database
@@ -44,7 +44,7 @@ Only the owner SHALL be able to save a validated HTTP or HTTPS Gitea hostname an
 - **THEN** the effective server remains unchanged
 
 ### Requirement: Saved Git connection check
-Settings SHALL let the owner explicitly check a saved GitHub or Gitea token and separately inspect read and write access for a selected repository without performing a push or revealing the token.
+Settings SHALL let the owner explicitly check a saved GitHub, GitLab.com or Gitea token and separately inspect read and write access for a selected repository without performing a push or revealing the token.
 
 #### Scenario: Explicit check
 - **WHEN** the owner tests a saved credential with automatic use disabled

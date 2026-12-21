@@ -26,12 +26,20 @@ type Access struct {
 var unknown = Access{nil, "unknown", "unknown", "unknown"}
 
 func (p Probe) ValidRepository() bool {
-	owner, name, ok := strings.Cut(strings.TrimSuffix(p.Repository, ".git"), "/")
-	return ok && ValidName(owner) && ValidName(name)
+	parts := strings.Split(strings.TrimSuffix(p.Repository, ".git"), "/")
+	if len(parts) < 2 || len(parts) > 21 || len(parts) > 2 && p.Origin != GitLab || len(p.Repository) > 1024 {
+		return false
+	}
+	for _, part := range parts {
+		if !ValidName(part) || p.Origin == GitLab && (strings.Contains(part, "..") || strings.HasSuffix(part, ".git")) {
+			return false
+		}
+	}
+	return true
 }
 
 func (cfg Config) CheckAccess(ctx context.Context, p Probe) Access {
-	if cfg.Check() != nil || p.Origin == "" || (p.Origin != GitHub && p.Origin != cfg.Gitea) || p.Token == "" || ValidateCredentials(p.Origin, p.Username, p.Token) != nil || (p.Repository != "" && !p.ValidRepository()) {
+	if cfg.Check() != nil || p.Origin == "" || (p.Origin != GitHub && p.Origin != GitLab && p.Origin != cfg.Gitea) || p.Token == "" || ValidateCredentials(p.Origin, p.Username, p.Token) != nil || (p.Repository != "" && !p.ValidRepository()) {
 		return unknown
 	}
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
@@ -129,7 +137,7 @@ func (cfg Config) relayCheck(ctx context.Context, p Probe) Access {
 func RelayAccess(ctx context.Context, origin string, r *http.Request, allowPush bool) (Access, bool) {
 	user, token, ok := r.BasicAuth()
 	p := Probe{origin, r.Header.Get("X-AgentGate-Repository"), user, token}
-	if !ok || token == "" || r.Header.Get("X-AgentGate-Origin") != origin || ValidateCredentials(origin, user, token) != nil || (p.Repository != "" && !p.ValidRepository()) {
+	if origin == GitLab || !ok || token == "" || r.Header.Get("X-AgentGate-Origin") != origin || ValidateCredentials(origin, user, token) != nil || (p.Repository != "" && !p.ValidRepository()) {
 		return unknown, false
 	}
 	a := p.inspect(ctx, clientForCheck(http.DefaultTransport), allowPush)
@@ -141,6 +149,9 @@ func (p Probe) direct(ctx context.Context, t http.RoundTripper) Access {
 }
 
 func (p Probe) inspect(ctx context.Context, client *http.Client, allowPush bool) Access {
+	if p.Origin == GitLab {
+		return p.gitlabAccess(ctx, client)
+	}
 	a := unknown
 	endpoint, auth := p.Origin+"/api/v1/user", "token "+p.Token
 	if p.Origin == GitHub {
@@ -190,6 +201,9 @@ func (p Probe) discover(ctx context.Context, client *http.Client, service string
 	user := p.Username
 	if user == "" {
 		user = "x-access-token"
+		if p.Origin == GitLab {
+			user = "oauth2"
+		}
 	}
 	req.SetBasicAuth(user, p.Token)
 	res, e := client.Do(req)

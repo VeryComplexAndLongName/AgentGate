@@ -29,7 +29,7 @@ const policies = {
 type Account = {
   policy?: Policy;
   enabled?: boolean;
-  provider: "github" | "gitea" | "deepseek";
+  provider: "github" | "gitlab" | "gitea" | "deepseek";
   origin: string;
   defaultOrigin?: string;
   relayOrigin?: string;
@@ -43,9 +43,11 @@ const endpoint = "settings/git";
 const title = (a: Account) =>
   a.provider === "deepseek"
     ? "DeepSeek"
-    : a.provider === "github"
-      ? "GitHub"
-      : "Gitea";
+    : a.provider === "gitlab"
+      ? "GitLab"
+      : a.provider === "github"
+        ? "GitHub"
+        : "Gitea";
 export function useGitAccount(url: string) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   useEffect(() => {
@@ -106,7 +108,9 @@ type Connection = {
 function ConnectionResult({
   result,
   repository,
+  gitlab,
 }: {
+  gitlab: boolean;
   result: Connection;
   repository: boolean;
 }) {
@@ -149,7 +153,13 @@ function ConnectionResult({
                 const info = result.groups?.[key];
                 return (
                   <tr key={key}>
-                    <th scope="row">{groups[key]}</th>
+                    <th scope="row">
+                      {gitlab && key === "pulls"
+                        ? "Merge requests"
+                        : gitlab && key === "actions"
+                          ? "Pipelines"
+                          : groups[key]}
+                    </th>
                     <td>{labels[info?.read ?? "unknown"]}</td>
                     <td>{labels[info?.write ?? "unknown"]}</td>
                   </tr>
@@ -400,7 +410,11 @@ function Editor({
               Repository (optional)
               <input
                 autoFocus
-                placeholder="owner/repository or URL"
+                placeholder={
+                  account.provider === "gitlab"
+                    ? "group/subgroup/project or URL"
+                    : "owner/repository or URL"
+                }
                 value={repository}
                 disabled={busy}
                 onChange={(e) => {
@@ -425,6 +439,7 @@ function Editor({
                 ? "Checking connection..."
                 : result && (
                     <ConnectionResult
+                      gitlab={account.provider === "gitlab"}
                       result={result}
                       repository={!!repository.trim()}
                     />
@@ -435,6 +450,12 @@ function Editor({
           <ServerFields account={account} />
         ) : action === "edit" ? (
           <>
+            {account.provider === "gitlab" && (
+              <p>
+                Use a GitLab.com access token with the <code>api</code> scope
+                for merge requests, pipelines and Git access.
+              </p>
+            )}
             {!deep && (
               <label>
                 Git username
@@ -443,8 +464,8 @@ function Editor({
                   required={account.provider === "gitea"}
                   defaultValue={account.username}
                   placeholder={
-                    account.provider === "github"
-                      ? "Optional for GitHub"
+                    account.provider !== "gitea"
+                      ? "Optional for " + provider
                       : "Required for Gitea"
                   }
                   maxLength={120}
@@ -739,7 +760,9 @@ export function Settings() {
                           disabled={busy || !a.automatic}
                           onChange={() => toggle(a, key)}
                         />
-                        {policies[key]}
+                        {a.provider === "gitlab" && key === "pulls"
+                          ? "Create, edit and close MRs"
+                          : policies[key]}
                       </label>
                     ))}
                     <small>

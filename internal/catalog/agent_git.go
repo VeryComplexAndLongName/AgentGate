@@ -84,10 +84,7 @@ func (s *chats) agentGit(ctx context.Context, run *active, r chatagent.Request, 
 		return text, ok
 	}
 	if action == "check" {
-		origin := cfg.Gitea
-		if strings.HasPrefix(auth.Source, repository.GitHub+"/") {
-			origin = repository.GitHub
-		}
+		origin := cfg.Origin(auth.Source)
 		access := cfg.CheckAccess(ctx, repository.Probe{Origin: origin, Repository: strings.TrimPrefix(auth.Source, origin+"/"), Username: auth.Username, Token: auth.Token})
 		return finish(fmt.Sprintf("%s: token %s, read %s, write %s. No changes made. Branch rules still apply.", remote, access.Token, access.Read, access.Write), true)
 	}

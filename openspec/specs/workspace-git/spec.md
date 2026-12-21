@@ -18,7 +18,7 @@ Only the owner SHALL inspect repository state, create a branch, switch between l
 - **THEN** a write based on stale state is refused
 
 ### Requirement: Remote synchronization
-The owner SHALL be able to select or add a configured GitHub or Gitea remote and pull or push the current branch using saved credentials or temporary credentials.
+The owner SHALL be able to select or add a configured GitHub, GitLab.com or Gitea remote and pull or push the current branch using saved credentials or temporary credentials.
 
 #### Scenario: Divergent history
 - **WHEN** a pull requires a merge or push requires force
@@ -47,7 +47,7 @@ Codex and DeepSeek SHALL be able to request checks, fast-forward pulls and non-f
 Both agents SHALL use the matching enabled saved account for repository operations without receiving its token.
 
 #### Scenario: Repository work
-- **WHEN** the owner asks either agent to work on a configured GitHub or Gitea remote
+- **WHEN** the owner asks either agent to work on a configured GitHub, GitLab.com or Gitea remote
 - **THEN** it can list, inspect, create, update and close PRs, inspect changes, comment, review, inspect and wait for CI, read logs, rerun jobs or workflows and manage branches
 
 #### Scenario: Sensitive writes
@@ -57,6 +57,10 @@ Both agents SHALL use the matching enabled saved account for repository operatio
 #### Scenario: Merge safety
 - **WHEN** the target is stale, conflicts exist, required review is missing or CI cannot be verified
 - **THEN** the tool refuses the merge
+
+#### Scenario: GitLab merge request
+- **WHEN** either agent selects a GitLab.com remote
+- **THEN** pull request operations use merge request IIDs, CI uses pipelines and jobs, and sensitive writes retain the same owner approval requirements
 
 ### Requirement: Accurate merge receipts
 The service SHALL distinguish verified merges from accepted requests where the final result is unknown.

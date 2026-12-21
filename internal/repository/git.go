@@ -283,7 +283,7 @@ func (cfg Config) runLocal(op Operation) Result {
 	} else if op.Action == "addRemote" {
 		req := Request{Source: op.URL}
 		if !ValidName(op.Remote) || cfg.Normalize(&req) != nil {
-			return failure("Use a new remote name and a clean GitHub or configured Gitea URL.")
+			return failure("Use a new remote name and a clean GitHub, GitLab.com or configured Gitea URL.")
 		}
 		if _, err := g.git("remote", "add", op.Remote, req.Source); err != nil {
 			return failure("Cannot add remote. Choose an unused name.")

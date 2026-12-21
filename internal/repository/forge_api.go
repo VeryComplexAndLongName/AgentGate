@@ -18,10 +18,19 @@ type forgeClient struct {
 	client     *http.Client
 	root, auth string
 	github     bool
+	gitlab     bool
+	project    string
 }
 
 func newForge(ctx context.Context, c *http.Client, p Probe) *forgeClient {
 	f := &forgeClient{ctx: ctx, client: c, root: p.Origin + "/api/v1", auth: "token " + p.Token}
+	if p.Origin == GitLab {
+		f.gitlab = true
+		f.auth = p.Token
+		f.project = strings.TrimSuffix(p.Repository, ".git")
+		f.root = GitLab + "/api/v4/projects/" + url.PathEscape(f.project)
+		return f
+	}
 	if p.Origin == GitHub {
 		f.github = true
 		f.root = "https://api.github.com"
@@ -51,7 +60,11 @@ func (f *forgeClient) request(method, path string, data fields) ([]byte, error) 
 	if e != nil {
 		return nil, badAPI
 	}
-	req.Header.Set("Authorization", f.auth)
+	if f.gitlab {
+		req.Header.Set("PRIVATE-TOKEN", f.auth)
+	} else {
+		req.Header.Set("Authorization", f.auth)
+	}
 	if data != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -170,6 +183,9 @@ type runInfo struct {
 func runPath(a ForgeArgs) string { return "/actions/runs/" + strconv.FormatInt(a.Run, 10) }
 
 func (f *forgeClient) read(q ForgeRequest) ForgeResult {
+	if f.gitlab {
+		return f.labRead(q)
+	}
 	a := q.Args
 	path := prPath(a)
 	switch q.Tool {
@@ -250,6 +266,9 @@ func (f *forgeClient) read(q ForgeRequest) ForgeResult {
 }
 
 func (f *forgeClient) revision(q ForgeRequest) (string, error) {
+	if f.gitlab {
+		return f.labRevision(q)
+	}
 	a := q.Args
 	switch q.Tool {
 	case "workspace_ci":
@@ -315,6 +334,9 @@ func (f *forgeClient) revision(q ForgeRequest) (string, error) {
 }
 
 func (f *forgeClient) write(q ForgeRequest) ForgeResult {
+	if f.gitlab {
+		return f.labWrite(q)
+	}
 	a := q.Args
 	method, path, data := "POST", prPath(a), fields{}
 	sha := strings.Fields(q.Expected)[1]

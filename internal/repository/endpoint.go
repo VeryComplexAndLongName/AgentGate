@@ -37,6 +37,9 @@ func (cfg Config) gitEndpoint(ctx context.Context, auth Request, push, relay boo
 	}
 	if auth.Username == "" {
 		auth.Username = "x-access-token"
+		if strings.HasPrefix(auth.Source, GitLab+"/") {
+			auth.Username = "oauth2"
+		}
 	}
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second}
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

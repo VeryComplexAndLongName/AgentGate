@@ -90,6 +90,8 @@ func (g *gitAccounts) key(create bool) (cipher.AEAD, error) {
 func (g *gitAccounts) provider(id string) gitAccount {
 	a := gitAccount{Provider: id}
 	switch id {
+	case "gitlab":
+		a.Origin = repository.GitLab
 	case "github":
 		a.Origin = repository.GitHub
 	case "gitea":
@@ -152,10 +154,7 @@ func (g *gitAccounts) apply(cfg repository.Config, r *repository.Request) error 
 	if r.Token != "" {
 		return nil
 	}
-	target := gitAccount{Provider: "github", Origin: repository.GitHub}
-	if !strings.HasPrefix(r.Source, repository.GitHub+"/") {
-		target = gitAccount{Provider: "gitea", Origin: cfg.Gitea}
-	}
+	target := accountFor(cfg, r.Source)
 	a, secret, err := g.read(target)
 	if err != nil || a.Automatic && a.Unavailable {
 		return errors.New(keyError)
@@ -166,13 +165,25 @@ func (g *gitAccounts) apply(cfg repository.Config, r *repository.Request) error 
 	return nil
 }
 
+func accountFor(cfg repository.Config, source string) gitAccount {
+	origin := cfg.Origin(source)
+	id := "gitea"
+	switch origin {
+	case repository.GitHub:
+		id = "github"
+	case repository.GitLab:
+		id = "gitlab"
+	}
+	return gitAccount{Provider: id, Origin: origin}
+}
+
 func (g *gitAccounts) routes(m *http.ServeMux, auth *access) {
 	g.deepseekRoutes(m, auth)
 	m.HandleFunc("PUT /api/v1/settings/gitea", g.setGitea)
 	m.HandleFunc("POST /api/v1/settings/git/{provider}/check", g.checkConnection)
 	m.HandleFunc("GET /api/v1/settings/git", func(w http.ResponseWriter, r *http.Request) {
 		list := []gitAccount{}
-		for _, id := range []string{"github", "gitea"} {
+		for _, id := range []string{"github", "gitlab", "gitea"} {
 			a, _, err := g.read(g.provider(id))
 			if err != nil {
 				dbError(w)
@@ -287,11 +298,8 @@ func (g *gitAccounts) checkConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := g.gitConfig()
-	a := gitAccount{Provider: r.PathValue("provider")}
-	switch a.Provider {
-	case "github":
-		a.Origin = repository.GitHub
-	case "gitea":
+	a := g.provider(r.PathValue("provider"))
+	if a.Provider == "gitea" {
 		a.Origin = cfg.Gitea
 	}
 	if a.Origin == "" || in.Origin != a.Origin {
