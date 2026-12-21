@@ -99,6 +99,10 @@ func TestForgeMergeChecks(t *testing.T) {
 			path := strings.TrimPrefix(r.URL.Path, prefix)
 			switch path {
 			case "/pulls/7":
+				if writes > 0 {
+					fmt.Fprintf(w, `{"number":7,"merged":true,"merge_commit_sha":"%s"}`, b)
+					break
+				}
 				fmt.Fprintf(w, `{"number":7,"state":"open","mergeable":true,"mergeable_state":"clean","merge_base":"%s","head":{"ref":"topic","label":"topic","sha":"%s","repo":{"full_name":"team/demo"}},"base":{"ref":"main","sha":"%s","repo":{"full_name":"team/demo"}}}`, a, b, a)
 			case "/branches/main":
 				fmt.Fprintf(w, `{"name":"main","commit":{"id":"%s","sha":"%s"},"protected":true,"user_can_merge":true,"required_approvals":1,"status_check_contexts":["quality"]}`, a, a)
@@ -123,7 +127,11 @@ func TestForgeMergeChecks(t *testing.T) {
 				if gh && (r.Method != "PUT" || data["sha"] != b) || !gh && (r.Method != "POST" || data["head_commit_id"] != b) {
 					t.Error("merge without head")
 				}
-				io.WriteString(w, `{"merged":true}`)
+				if gh {
+					fmt.Fprintf(w, `{"merged":true,"sha":"%s"}`, b)
+				} else {
+					w.WriteHeader(200)
+				}
 			default:
 				t.Error(path)
 				w.WriteHeader(404)
@@ -150,7 +158,7 @@ func TestForgeMergeChecks(t *testing.T) {
 			t.Fatal("CI changed")
 		}
 		state = "success"
-		if got := run(); !got.OK || writes != 1 {
+		if got := run(); !got.OK || writes != 1 || !strings.Contains(got.Text, `"number":7`) || !strings.Contains(got.Text, `"merged":true`) || !strings.Contains(got.Text, b) {
 			t.Fatal(got)
 		}
 	}
@@ -172,6 +180,26 @@ func TestJobRedirectDropsAuthorization(t *testing.T) {
 	}))
 	got := p.forge(t.Context(), client, ForgeRequest{Tool: "workspace_ci", Args: ForgeArgs{Action: "logs", Job: 42}})
 	if !got.OK || got.Text != "log [redacted]" {
+		t.Fatal(got)
+	}
+}
+
+func TestUnverifiedMergeNeverRepeatsWrite(t *testing.T) {
+	writes, reads := 0, 0
+	client := clientForCheck(checkRoundTrip(func(r *http.Request) *http.Response {
+		w := httptest.NewRecorder()
+		if r.Method == "POST" {
+			writes++
+			w.WriteHeader(204)
+		} else {
+			reads++
+			w.WriteHeader(503)
+		}
+		return w.Result()
+	}))
+	f := newForge(t.Context(), client, Probe{"https://example.test", "team/demo", "user", "saved-secret"})
+	got := f.write(ForgeRequest{Tool: "workspace_merge", Args: ForgeArgs{Number: 9, Action: "merge"}, Expected: "topic " + strings.Repeat("a", 40) + " -> main " + strings.Repeat("b", 40)})
+	if got.OK || !strings.Contains(got.Text, "Inspect PR 9") || writes != 1 || reads != 1 {
 		t.Fatal(got)
 	}
 }
