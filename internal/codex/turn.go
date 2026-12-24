@@ -313,8 +313,12 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 					clear()
 				}
 			case "item/started":
-				if planning && v.Item.Type != "agentMessage" && v.Item.Type != "reasoning" && v.Item.Type != "plan" {
-					return errors.New("Planning cannot use tools")
+				if planning {
+					switch v.Item.Type {
+					case "userMessage", "agentMessage", "reasoning", "plan":
+					default:
+						return errors.New("Planning cannot use tools")
+					}
 				}
 				if v.Item.Type == "commandExecution" {
 					kind, body = "command", v.Item.Command
