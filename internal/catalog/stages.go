@@ -93,6 +93,9 @@ func (s *chats) stageStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if result.Preview != nil {
 		result.Preview.Applied = used
+		if result.Preview.Edits == nil {
+			result.Preview.Edits = []repository.Edit{}
+		}
 	}
 	respond(w, 200, map[string]any{"status": status, "result": result})
 }
