@@ -134,13 +134,21 @@ func verifiedTasks(before, after string) bool {
 	return true
 }
 
-func RunStage(ctx context.Context, op Operation, state Result, agent PlanAgent) Result {
+func RunStage(ctx context.Context, op Operation, state Result, agent PlanAgent) (result Result) {
+	defer func() {
+		if result.Tests == nil {
+			result.Tests = state.Tests
+		}
+	}()
 	if state.Error != "" {
 		return state
 	}
 	s := op.Stage
 	if s == nil || state.Project == nil || !op.Confirm || !slices.Contains(state.Project.Changes, s.Change) || state.Branch != op.Branch || state.Head != op.Head || state.Project.Author == "" {
 		return failure("Check the active change, Git author, branch and revision.")
+	}
+	if s.Kind == "verify" {
+		state.Tests = &TestReport{Status: "failed"}
 	}
 	if s.Kind == "archive" {
 		progress := state.Project.Progress[s.Change]
@@ -167,6 +175,13 @@ func RunStage(ctx context.Context, op Operation, state Result, agent PlanAgent) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
+	if s.Kind == "verify" {
+		pkg, _ := s.goPackage()
+		state.Tests = verifyPackage(ctx, temp, pkg, files)
+		if state.Tests.Status == "failed" {
+			return failure("Project tests failed. Review the test output before retrying Verify.")
+		}
+	}
 	var socket string
 	replies := make(chan stageReply, 1)
 	if s.Kind != "archive" {
@@ -175,6 +190,9 @@ func RunStage(ctx context.Context, op Operation, state Result, agent PlanAgent) 
 			input, err := stagePrompt(*s, files, prompt)
 			if err != nil {
 				return "", err
+			}
+			if state.Tests != nil && state.Tests.Status == "passed" {
+				input = "The isolated Go package tests passed. Review the selected files against the tasks.\n" + input
 			}
 			return agent(ctx, input)
 		}, replies)

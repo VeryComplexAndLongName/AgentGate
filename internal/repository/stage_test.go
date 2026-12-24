@@ -80,3 +80,36 @@ func TestStageRollback(t *testing.T) {
 		t.Fatal("Original lost")
 	}
 }
+
+func TestVerifyIncludesPackageInputsInApproval(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"openspec", "pkg"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, data string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/demo")
+	write("pkg/feature.go", "package pkg")
+	write("pkg/feature_test.go", "package pkg")
+	write("pkg/private.txt", "unused")
+	s := Stage{Kind: "verify", Change: "demo", Paths: []string{"pkg/feature.go"}}
+	files, err := s.snapshot(dir)
+	if err != nil || len(files) != 3 || files["pkg/feature_test.go"] == "" {
+		t.Fatal("Expected Go files and module metadata only", err)
+	}
+	s.Base = stageHash(files)
+	write("pkg/feature_test.go", "package pkg\n// Changed")
+	updated, err := s.snapshot(dir)
+	if err != nil || s.Base == stageHash(updated) {
+		t.Fatal("Changed test must invalidate approval")
+	}
+	s.Paths = append(s.Paths, "other.go")
+	if _, err := s.snapshot(dir); err == nil {
+		t.Fatal("Expected a single package")
+	}
+}
