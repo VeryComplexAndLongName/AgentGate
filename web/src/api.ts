@@ -2,6 +2,7 @@ export type User = {
   id: number;
   name: string;
   owner: boolean;
+  developer?: boolean;
   disabled: boolean;
 };
 export type Workspace = { id: number; path: string; agent: string };

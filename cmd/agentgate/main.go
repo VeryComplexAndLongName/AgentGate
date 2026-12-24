@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/catalog"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 	"github.com/VeryComplexAndLongName/AgentGate/web"
 )
@@ -29,7 +30,14 @@ func main() {
 	flag.StringVar(&git.CA, "git-ca", "", "relay CA certificate")
 	worker := flag.Bool("git-worker", false, "serve one clone request on stdio")
 	version := flag.Bool("version", false, "print server version and build")
+	developerWorker := flag.Bool("developer-worker", false, "run the private isolated ACP bridge")
 	flag.Parse()
+	if *developerWorker {
+		if err := deepseek.IsolatedWorker(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *version {
 		fmt.Printf("AgentGate %s build %s\n", catalog.Version, catalog.Build)
 		return

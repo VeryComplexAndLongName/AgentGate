@@ -9,7 +9,7 @@ import (
 )
 
 // Release builds stamp the checked revision. Local Go builds use VCS metadata.
-const Version = "0.3.0-preview"
+const Version = "0.4.0-preview"
 
 var Build = ""
 
@@ -95,6 +95,7 @@ func insertTask(db taskWriter, actor int64, t task) (int64, error) {
 }
 
 func (s *chats) tasks(w http.ResponseWriter, r *http.Request) {
+	u := actor(r)
 	q := r.URL.Query()
 	before := int64(1<<63 - 1)
 	if q.Has("before") {
@@ -114,7 +115,7 @@ func (s *chats) tasks(w http.ResponseWriter, r *http.Request) {
 	}
 	const limit = 25
 	rows, err := s.db.Query(`SELECT t.id,u.name,coalesce(t.chat,0),coalesce(t.workspace,0),t.project,t.kind,t.action,t.model,t.effort,t.branch,t.status,t.submitted,t.started,t.finished
- FROM tasks t JOIN users u ON u.id=t.actor WHERE t.id<? AND (?='' OR t.status=?) ORDER BY t.id DESC LIMIT ?`, before, status, status, limit+1)
+ FROM tasks t JOIN users u ON u.id=t.actor WHERE t.id<? AND (?=0 OR t.actor=?) AND (?='' OR t.status=?) ORDER BY t.id DESC LIMIT ?`, before, u.scope(), u.ID, status, status, limit+1)
 	if err != nil {
 		dbError(w)
 		return
@@ -150,11 +151,13 @@ func (s *chats) tasks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	active := []int64{}
-	if s.run != nil {
+	if s.run != nil && u.canSee(s.run.actor) {
 		active = append(active, s.run.taskID)
 	}
 	for _, turn := range s.queue {
-		active = append(active, turn.task)
+		if u.canSee(turn.actor) {
+			active = append(active, turn.task)
+		}
 	}
 	s.mu.Unlock()
 	respond(w, 200, map[string]any{"items": items, "next": next, "active": active})
@@ -191,7 +194,7 @@ func (s *chats) stopTasks(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	remaining := make([]queuedTurn, 0, len(s.queue))
 	for _, turn := range s.queue {
-		if !ids[turn.task] {
+		if !ids[turn.task] || !actor(r).canSee(turn.actor) {
 			remaining = append(remaining, turn)
 			continue
 		}
@@ -205,7 +208,7 @@ func (s *chats) stopTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.queue = remaining
-	if s.run != nil && ids[s.run.taskID] {
+	if s.run != nil && ids[s.run.taskID] && actor(r).canSee(s.run.actor) {
 		s.run.cancel()
 	}
 	s.dispatch()
@@ -220,6 +223,11 @@ func (s *chats) stopTask(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var uid int64
+	if err := s.db.QueryRow("SELECT actor FROM tasks WHERE id=?", id).Scan(&uid); err != nil || !actor(r).canSee(uid) {
+		fail(w, 404, "Task not found.")
+		return
+	}
 	if s.run != nil && s.run.taskID == id {
 		s.run.cancel()
 	} else if !s.cancelQueued(0, id) {

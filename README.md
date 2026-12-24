@@ -2,9 +2,9 @@
 
 **AgentGate runs coding agents on your own server. You work from a browser.**
 
-- [Start on your laptop, finish on your phone](docs/workflows.md#switch-between-devices). The task keeps running when you shut down your laptop.
-- [Use your own hardware](docs/workflows.md#remote-development-on-a-private-vm). Your server stores the project and runs builds and tests.
-- [Choose Codex or DeepSeek](docs/workflows.md#workspaces-and-coding-agents). Connect your account and pick a model.
+- [Start on your laptop, finish on your phone](docs/workflows.md#switch-between-devices). Your server keeps working after you shut down your laptop.
+- [Use your own infrastructure](docs/workflows.md#remote-development-on-a-private-vm). Your server stores the project and runs builds and tests.
+- [Choose Codex or DeepSeek](docs/workflows.md#workspaces-and-coding-agents). As owner, connect your account and pick a model.
 - [Track tasks](docs/workflows.md#tasks-and-queue). See what's queued, what's running and how each run ended.
 - [Review and publish changes](docs/workflows.md#git-review-and-ci). Inspect diffs, commit selected files and check CI.
 
@@ -24,12 +24,20 @@ AgentGate ships as one server binary with the web interface built in. You manage
 
 The agent runs on your server and sends requests to its model provider. These can include prompts, source code and command output. See [security and limitations](SECURITY.md).
 
-**Personal preview.** One owner can use Codex with a ChatGPT account or [DeepSeek](docs/linux.md#deepseek-coding-worker) with a separately billed API key. [Viewers](docs/workflows.md#owner-and-viewer-access) can browse the project catalog and agent availability. AgentGate can detect Claude Code, but only Codex and DeepSeek can run tasks. See the [design prototype](docs/workflows.md#design-prototype) for ideas under exploration.
+## Who can use it
+
+This private server preview has three [roles](docs/workflows.md#owner-and-viewer-access).
+
+- **Owner** manages users, connects Codex with ChatGPT or [DeepSeek](docs/linux.md#deepseek-coding-worker) with a separately billed API key, and can stop any coding task.
+- **Developer** works in a private project folder with a personal DeepSeek key. This role requires the [isolated Linux runtime](docs/linux.md#deepseek-coding-worker). The owner can read conversations. Only the person who started a conversation can continue it or approve requests.
+- **Viewer** can browse the owner's project catalog and see which agents are available.
+
+AgentGate can detect Claude Code. Coding tasks use Codex or DeepSeek. The [design prototype](docs/workflows.md#design-prototype) explores additional features.
 
 ## Working with a project
 
-- **Tasks** shows the queue, start and finish times, model and result. The server runs one coding turn at a time. You can stop a task from any signed-in owner device.
-- **Git** lets you review diffs, select files to commit and push a branch. Ask the agent to [open a pull request and check CI](docs/git.md#pull-requests-and-ci-from-chat) on a configured remote.
+- **Tasks** shows the queue, start and finish times, model and result. The server runs one coding turn at a time and rotates between accounts with work waiting. You can stop your own tasks from any signed-in device.
+- **Git** lets the owner review diffs, select files to commit and push a branch. Ask the agent to [open a pull request and check CI](docs/git.md#pull-requests-and-ci-from-chat) on a configured remote.
 - **OpenSpec** is optional. [Plan a change in OpenSpec Workbench](docs/workflows.md#develop-from-an-openspec-change), then use AgentGate to implement it in the same checkout.
 
 ## Remote access and provider rules

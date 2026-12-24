@@ -71,6 +71,10 @@ Reload systemd and restart the idle service. Without `-git-key`, the server crea
 
 ## DeepSeek coding worker
 
+**Developer accounts.** Install Bubblewrap at /usr/bin/bwrap and the supported Node and dsh runtime at /opt/agentgate/node and /opt/agentgate/deepseek. Allow unprivileged user namespaces for the AgentGate service. Use root-owned, read-only runtime directories. The application starts an isolated worker for each Developer turn. It mounts one private project and its session home under the application data directory. No owner sockets or host network are available inside this worker. Back up these directories with the server data. Check memory and process limits for the web service because the isolated worker runs in its cgroup. Test with a disposable project and the Developer's own key before granting access.
+
+**Owner setup.**
+
 This optional worker uses the official [DeepSeek Harness CLI](https://github.com/deepseek-ai/deepseek-harness) over ACP. It shares registered Codex project folders. Budget at least 2 GiB for the CLI and package cache, plus space for repositories, build tools and session history. With Node 24.21.0 on PATH, install from a trusted checkout as administrator:
 
 ```sh

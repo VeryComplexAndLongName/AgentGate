@@ -29,7 +29,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   expect((await setup).ok()).toBe(true);
   await expect(page.getByText("No workspaces yet")).toBeVisible();
   await expect(page.locator(".server-build")).toContainText(
-    "v0.3.0-preview / build",
+    "v0.4.0-preview / build",
   );
   await page.getByRole("button", { name: "Collapse menu" }).click();
   await page.getByRole("link", { name: "Tasks" }).click();
@@ -350,7 +350,42 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     phone.getByRole("button", { name: "Enable reader" }),
   ).toBeVisible({ timeout: 12000 });
   await phone.close();
+  await page.getByLabel("Username").fill("coder");
+  await page.getByLabel("New password").fill("temporary-test-coder");
+  await page
+    .getByRole("combobox", { name: "Role", exact: true })
+    .selectOption("developer", { timeout: 10000 });
+  await page.getByRole("button", { name: "Add developer" }).click();
+  await expect(page.getByLabel("Role for coder")).toHaveValue("developer");
+  const dev = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  await dev.goto("/");
+  await dev.getByLabel("Username").fill("coder");
+  await dev
+    .getByLabel("Password", { exact: true })
+    .fill("temporary-test-coder");
+  await dev.getByRole("button", { name: "Sign in" }).click();
+  await dev
+    .getByRole("button", { name: "Add workspace" })
+    .click({ timeout: 15000 });
+  await dev.getByLabel("Workspace name").fill("private-project");
+  await dev
+    .getByRole("dialog")
+    .getByRole("button", { name: "Add workspace" })
+    .click();
+  await dev.getByRole("link", { name: "Chat in private-project" }).click();
+  await expect(dev.getByLabel("Coding agent")).toHaveValue("deepseek");
+  await expect(
+    dev.getByRole("link", { name: "Set up DeepSeek in Settings" }),
+  ).toBeVisible();
+  await dev.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(dev.getByRole("region", { name: "DeepSeek" })).toBeVisible();
+  await expect(dev.getByRole("region", { name: "GitHub" })).toHaveCount(0);
+  await expect(dev.getByRole("link", { name: "Users" })).toHaveCount(0);
+  await dev.getByRole("link", { name: "Tasks" }).click();
+  await expect(dev.getByText("No tasks yet")).toBeVisible();
+  await dev.close();
   await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await expect(page.getByText("private-project")).toHaveCount(0);
   await page.getByRole("button", { name: "Add workspace" }).click();
   await modal.locator("input").fill(process.cwd() + "/web");
   await modal.getByRole("button", { name: "Add workspace" }).click();
