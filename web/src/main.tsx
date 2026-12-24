@@ -266,7 +266,11 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
   const [lastChat, setLastChat] = useState("");
   const [limit, setLimit] = useState(12);
   const [destination, setDestination] = useState("");
-  const [tasks, setTasks] = useState(0);
+  const [activeTasks, setActiveTasks] = useState<number>();
+  const tasks = activeTasks ?? 0;
+  const availableAgents = data?.agents.filter(
+    (agent) => agent.available,
+  ).length;
   const project = data?.workspaces.find((w) => w.id === Number(id));
 
   const [mobile, setMobile] = useState(false);
@@ -308,9 +312,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
     if (!coding) return;
     try {
       const data = await request<{ active: number[] }>("tasks?status=running");
-      setTasks(data.active.length);
+      setActiveTasks(data.active.length);
     } catch {
-      setTasks(0);
+      setActiveTasks(undefined);
     }
   }, 4000);
   useEffect(() => {
@@ -340,7 +344,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
   }
   useVisibleRefresh(async () => {
     if (!busy) await refresh(true);
-  });
+  }, 30000);
   useEffect(() => {
     const change = () => setRoute(location.hash);
     window.addEventListener("hashchange", change);
@@ -726,9 +730,12 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
             <section className="hero">
               <div className="page intro">
                 <div>
-                  <div className="tag">{active.host}</div>
-                  <h1>Workspace</h1>
-                  <p>Agent chat and project activity on this server.</p>
+                  <div className="workspace-title">
+                    <h1>Workspace</h1>
+                    <span className="tag" title={active.host}>
+                      {active.host}
+                    </span>
+                  </div>
                   <div className="workspace-actions">
                     {coding && (
                       <button
@@ -761,6 +768,24 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                     )}
                   </div>
                 </div>
+                <dl className="workspace-summary">
+                  <div>
+                    <dt>Workspaces</dt>
+                    <dd>{data?.workspaces.length ?? "-"}</dd>
+                  </div>
+                  {coding && (
+                    <div>
+                      <dt>Active tasks</dt>
+                      <dd>{activeTasks ?? "-"}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Agents available</dt>
+                    <dd>
+                      {data ? `${availableAgents}/${data.agents.length}` : "-"}
+                    </dd>
+                  </div>
+                </dl>
                 <img className="art" src="/network.svg" alt="" />
               </div>
             </section>
