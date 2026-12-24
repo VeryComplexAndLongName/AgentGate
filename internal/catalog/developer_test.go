@@ -36,7 +36,7 @@ func TestDeveloperScope(t *testing.T) {
 	admin.do("PATCH", "users/2", `{"role":"developer"}`, 204)
 	dev.do("GET", "tasks", "", 401)
 	dev.do("POST", "auth/login", credentials, 200)
-	for _, path := range []string{"users", "codex", "settings/git", "folders", "clone"} {
+	for _, path := range []string{"users", "codex", "settings/git", "folders", "clone", "resources", "workspaces/1/openspec"} {
 		dev.do("GET", path, "", 403)
 	}
 	dev.do("POST", "workspaces", `{"path":"../other","agent":"deepseek"}`, 400)

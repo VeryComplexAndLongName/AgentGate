@@ -60,7 +60,7 @@ func (s *chats) dispatch() {
 		if turn.provider == "deepseek" {
 			var err error
 			key, _, err = s.accounts.keyFor(turn.private)
-			if err != nil || key == "" {
+			if err != nil || key == "" || s.accounts.deepRejected(turn.private, key) {
 				problem = deepKeyError
 			}
 		}

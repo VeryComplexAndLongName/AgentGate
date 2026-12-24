@@ -137,10 +137,13 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	accounts.routes(mux, auth)
 	jobs.routes(mux)
 	jobs.cloneRoutes(mux)
+	mux.HandleFunc("GET /api/v1/resources", jobs.resources)
 	mux.HandleFunc("GET /api/v1/tasks", jobs.tasks)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/stop", jobs.stopTask)
 	mux.HandleFunc("POST /api/v1/tasks/stop", jobs.stopTasks)
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/git", jobs.git)
+	mux.HandleFunc("GET /api/v1/workspaces/{id}/openspec", jobs.openSpec)
+	mux.HandleFunc("POST /api/v1/workspaces/{id}/openspec", jobs.openSpec)
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
 			dbError(w)
@@ -157,6 +160,10 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		for i, a := range agents {
 			_, err := exec.LookPath(a.ID)
 			agents[i].Available = err == nil || (a.ID == "codex" && cfg.Socket != "")
+		}
+		if cfg.DeepSocket != "" {
+			info, err := os.Stat(cfg.DeepSocket)
+			agents = append(agents, agent{ID: "deepseek", Name: "DeepSeek", Available: err == nil && info.Mode()&os.ModeSocket != 0})
 		}
 		respond(w, 200, agents)
 	})

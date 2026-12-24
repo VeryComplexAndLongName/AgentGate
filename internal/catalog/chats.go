@@ -299,7 +299,7 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		key, _, e := s.accounts.keyFor(owner.privateID())
-		if e != nil || key == "" {
+		if e != nil || key == "" || s.accounts.deepRejected(owner.privateID(), key) {
 			fail(w, 409, deepKeyError)
 			return
 		}

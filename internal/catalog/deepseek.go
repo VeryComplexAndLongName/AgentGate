@@ -1,12 +1,16 @@
 package catalog
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const deepBinding = "agentgate/deepseek/v1/https://api.deepseek.com"
@@ -46,7 +50,13 @@ func (g *gitAccounts) keyFor(id int64) (string, int64, error) {
 	return string(data), updated, err
 }
 
+func (g *gitAccounts) deepRejected(id int64, key string) bool {
+	rejected, _ := g.rejectedDeepSeek.Load(id)
+	return rejected == sha256.Sum256([]byte(key))
+}
+
 func (g *gitAccounts) deepseekRoutes(m *http.ServeMux, auth *access) {
+	m.HandleFunc("POST /api/v1/settings/deepseek/check", g.probeDeepSeek)
 	m.HandleFunc("GET /api/v1/settings/deepseek", func(w http.ResponseWriter, r *http.Request) {
 		id := actor(r).privateID()
 		token, updated, err := g.keyFor(id)
@@ -55,7 +65,7 @@ func (g *gitAccounts) deepseekRoutes(m *http.ServeMux, auth *access) {
 		if id != 0 {
 			enabled = g.cfg.isolationReady()
 		}
-		respond(w, 200, map[string]any{"saved": token != "" || updated > 0, "updated": updated, "unavailable": err != nil, "enabled": enabled})
+		respond(w, 200, map[string]any{"saved": token != "" || updated > 0, "updated": updated, "unavailable": err != nil, "enabled": enabled, "invalid": g.deepRejected(id, token)})
 	})
 	m.HandleFunc("PUT /api/v1/settings/deepseek", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Token string }
@@ -109,4 +119,55 @@ func (g *gitAccounts) deepseekRoutes(m *http.ServeMux, auth *access) {
 		}
 		respond(w, 200, map[string]string{"token": token})
 	})
+}
+
+func (g *gitAccounts) probeDeepSeek(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Token string }
+	if !decode(w, r, &in) {
+		return
+	}
+	key := in.Token
+	if key == "" {
+		var err error
+		key, _, err = g.keyFor(actor(r).privateID())
+		if err != nil || key == "" {
+			fail(w, 409, deepKeyError)
+			return
+		}
+	}
+	if len(key) > 1024 || strings.IndexFunc(key, func(c rune) bool { return c < 33 || c > 126 }) >= 0 {
+		fail(w, 400, "Enter a valid DeepSeek API key.")
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://api.deepseek.com/user/balance", nil)
+	if err != nil {
+		fail(w, 502, "Cannot reach DeepSeek.")
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		fail(w, 502, "Cannot reach DeepSeek.")
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 401 || res.StatusCode == 403 {
+		if in.Token == "" {
+			g.rejectedDeepSeek.Store(actor(r).privateID(), sha256.Sum256([]byte(key)))
+		}
+		respond(w, 200, map[string]bool{"valid": false, "available": false})
+		return
+	}
+	var status struct {
+		Available *bool `json:"is_available"`
+	}
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&status) != nil || status.Available == nil {
+		fail(w, 502, "DeepSeek could not verify this key.")
+		return
+	}
+	if in.Token == "" {
+		g.rejectedDeepSeek.Delete(actor(r).privateID())
+	}
+	respond(w, 200, map[string]bool{"valid": true, "available": *status.Available})
 }

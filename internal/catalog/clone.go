@@ -103,6 +103,44 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &op) {
 		return
 	}
+	if strings.HasPrefix(op.Action, "openspec-") {
+		fail(w, 400, "Unknown Git action.")
+		return
+	}
+	s.runProjectOperation(w, r, op)
+}
+
+func (s *chats) openSpec(w http.ResponseWriter, r *http.Request) {
+	tools := repository.WorkbenchTools()
+	if !tools["OpenSpec CLI"] || !tools["Workbench CLI"] || !tools["Node.js"] || !tools["Bubblewrap"] {
+		fail(w, 409, "Install the Workbench runtime first.")
+		return
+	}
+	op := repository.Operation{Action: "openspec-status"}
+	if r.Method == http.MethodPost {
+		var in struct {
+			Action, Branch, Head string
+			Confirm              bool
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		switch in.Action {
+		case "init", "validate", "diagnose", "prepare":
+		default:
+			fail(w, 400, "Unknown Workbench action.")
+			return
+		}
+		if !in.Confirm || in.Head == "" || in.Branch == "" {
+			fail(w, 400, "Confirm the current branch and operation.")
+			return
+		}
+		op = repository.Operation{Action: "openspec-" + in.Action, Head: in.Head, Branch: in.Branch, Confirm: true}
+	}
+	s.runProjectOperation(w, r, op)
+}
+
+func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op repository.Operation) {
 	s.mu.Lock()
 	if s.gitBusy || s.clone.State == "running" || s.run != nil || len(s.queue) > 0 {
 		s.mu.Unlock()
@@ -127,14 +165,18 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 	}
 	var id int64
 	switch op.Action {
-	case "commit", "switch", "branch", "addRemote", "pull", "push":
+	case "commit", "switch", "branch", "addRemote", "pull", "push", "openspec-init", "openspec-validate", "openspec-diagnose", "openspec-prepare":
 		owner, err := s.auth.current(r)
 		if err != nil {
 			fail(w, 401, "Sign in to continue.")
 			return
 		}
 		workspace, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		id, err = insertTask(s.db, owner.ID, task{Workspace: workspace, Project: filepath.Base(op.Directory), Kind: "git", Action: op.Action, Status: "running"})
+		kind := "git"
+		if strings.HasPrefix(op.Action, "openspec-") {
+			kind = "openspec"
+		}
+		id, err = insertTask(s.db, owner.ID, task{Workspace: workspace, Project: filepath.Base(op.Directory), Kind: kind, Action: strings.TrimPrefix(op.Action, "openspec-"), Status: "running"})
 		if err != nil {
 			dbError(w)
 			return
@@ -152,6 +194,10 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if result.Error != "" {
+		if result.Project != nil {
+			respond(w, 200, result)
+			return
+		}
 		fail(w, 409, result.Error)
 		return
 	}

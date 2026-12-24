@@ -6,7 +6,14 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   browser,
 }) => {
   test.setTimeout(120000);
+  page.setDefaultTimeout(15000);
   // Password hashing can take longer than a UI assertion on a busy runner.
+  async function openWorkspaces() {
+    const link = page.getByRole("link", { name: "Workspaces", exact: true });
+    if (!(await link.isVisible()))
+      await page.getByRole("link", { name: "AgentGate Workbench" }).click();
+    await link.click();
+  }
   const passwordResponse = (path: string) =>
     page.waitForResponse(
       (r) =>
@@ -29,13 +36,21 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   expect((await setup).ok()).toBe(true);
   await expect(page.getByText("No workspaces yet")).toBeVisible();
   await expect(page.locator(".server-build")).toContainText(
-    "v0.4.0-preview / build",
+    "v0.5.0-preview / build",
   );
+  const menu = page.getByRole("navigation", { name: "Main" });
+  const weights = () =>
+    menu
+      .locator("a,button,span,small")
+      .evaluateAll((items) =>
+        items.map((item) => getComputedStyle(item).fontWeight),
+      );
+  expect(new Set(await weights())).toEqual(new Set(["400"]));
   await page.getByRole("button", { name: "Collapse menu" }).click();
-  await page.getByRole("link", { name: "Tasks" }).click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await expect(page.getByText("No tasks yet")).toBeVisible();
   await page.getByRole("button", { name: "Expand menu" }).click();
-  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await openWorkspaces();
   const phone = await browser.newPage({
     viewport: { width: 360, height: 740 },
   });
@@ -75,6 +90,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     phone.getByRole("button", { name: "Use dark theme" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Use dark theme" }).click();
+  expect(new Set(await weights())).toEqual(new Set(["400"]));
   await page.setViewportSize({ width: 360, height: 740 });
   await page.reload();
   await expect(
@@ -304,7 +320,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await gitea.getByRole("button", { name: "Delete Gitea credentials" }).click();
   await modal.getByRole("button", { name: "Delete credentials" }).click();
   await expect(gitea.getByText("No token saved")).toBeVisible();
-  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await openWorkspaces();
   await page.getByRole("button", { name: "Clone repository" }).click();
   await expect(modal.getByText(/Using saved GitHub/)).toBeVisible();
   await modal.getByRole("button", { name: "Cancel" }).click();
@@ -323,7 +339,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     .click();
   await modal.getByRole("button", { name: "Delete credentials" }).click();
   await expect(gitAccount.getByText("No token saved")).toBeVisible();
-  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await openWorkspaces();
   await page.getByRole("button", { name: /^Forget / }).click();
   await modal.getByRole("button", { name: "Forget" }).click();
   await expect(page.getByText("No workspaces yet")).toBeVisible();
@@ -373,6 +389,16 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     .getByRole("button", { name: "Add workspace" })
     .click();
   await dev.getByRole("link", { name: "Chat in private-project" }).click();
+  await expect(
+    dev.getByText("No coding agents are available on this server."),
+  ).toBeVisible();
+  await expect(dev.getByRole("link", { name: "Agent settings" })).toBeVisible();
+  await dev.route("**/api/v1/agents", (r) =>
+    r.fulfill({
+      json: [{ id: "deepseek", name: "DeepSeek", available: true }],
+    }),
+  );
+  await dev.reload();
   await expect(dev.getByLabel("Coding agent")).toHaveValue("deepseek");
   await expect(
     dev.getByRole("link", { name: "Set up DeepSeek in Settings" }),
@@ -381,10 +407,10 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await expect(dev.getByRole("region", { name: "DeepSeek" })).toBeVisible();
   await expect(dev.getByRole("region", { name: "GitHub" })).toHaveCount(0);
   await expect(dev.getByRole("link", { name: "Users" })).toHaveCount(0);
-  await dev.getByRole("link", { name: "Tasks" }).click();
+  await dev.getByRole("link", { name: "All tasks", exact: true }).click();
   await expect(dev.getByText("No tasks yet")).toBeVisible();
   await dev.close();
-  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await openWorkspaces();
   await expect(page.getByText("private-project")).toHaveCount(0);
   await page.getByRole("button", { name: "Add workspace" }).click();
   await modal.locator("input").fill(process.cwd() + "/web");
@@ -396,7 +422,16 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await modal.getByRole("button", { name: "Save credentials" }).click();
   await expect(ds.getByText("DeepSeek token", { exact: true })).toBeVisible();
   await expect(ds).not.toContainText("fake-key-for-browser-test");
-  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await openWorkspaces();
+  await page.route("**/api/v1/agents", (r) =>
+    r.fulfill({
+      json: [
+        { id: "codex", name: "OpenAI Codex", available: true },
+        { id: "deepseek", name: "DeepSeek", available: true },
+      ],
+    }),
+  );
+  await page.reload();
   let connected = false;
   await page.route("**/api/v1/codex/login", (route) => {
     connected = true;
@@ -515,7 +550,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await input.press("Shift+Enter");
   await input.pressSequentially("tests");
   await expect(input).toHaveValue("Run\ntests");
-  await page.getByRole("link", { name: "Tasks" }).click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.goBack();
   await expect(input).toHaveValue("Run\ntests");
   await expect(page.getByRole("combobox", { name: "Model" })).toHaveCount(0);
@@ -618,7 +653,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
       },
     });
   });
-  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await openWorkspaces();
   await page.getByRole("button", { name: "Clone repository" }).click();
   await clone
     .getByLabel("Repository URL or owner/repository")

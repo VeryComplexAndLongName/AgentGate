@@ -69,6 +69,19 @@ ExecStart=/opt/agentgate/agentgate -data /var/lib/agentgate -root /srv/agentgate
 
 Reload systemd and restart the idle service. Without `-git-key`, the server creates `git-credentials.key` inside the private data directory on first save. In that case back up the key separately and restrict access to the directory. To migrate existing credentials, use that same key as the systemd credential. A missing or incorrect key prevents decryption. Restore the original key or delete the affected entries, provision a new key and save fresh tokens.
 
+## Workbench runtime
+
+The optional package script installs the pinned OpenSpec and Workbench CLI under /opt/agentgate/workbench. Use the verified archive and the root-owned Node.js runtime at /opt/agentgate/node. Check the target VM and confirm the installation in a private administrator terminal.
+
+```sh
+bash install-workbench.sh --check
+sudo bash install-workbench.sh --install
+```
+
+The installer stages packages and removes its temporary cache. It refuses to overwrite an existing runtime. Recheck **Resources**. The Git worker runs the fixed CLI commands inside Bubblewrap with only the selected checkout, read-only tools and a temporary home. Validation and diagnostics use a read-only project mount. Initialization can create files in the selected checkout. Review the current branch first. The isolated checks have no provider credentials. Diagnostics may report unavailable adapters even if a separate chat worker is configured. Use the dedicated assisted harness for stage execution.
+
+For a fresh deployment, pass the desired new directory under /srv as the second argument to both install-linux.sh modes. Use simple folder names under a trusted, root-owned parent. The installer applies the same path to the service units. For existing deployments, stop jobs, back up data and preserve the original root. A root change requires copying hidden files, verifying links and ownership and updating registrations and all worker paths together.
+
 ## DeepSeek coding worker
 
 **Developer accounts.** Install Bubblewrap at /usr/bin/bwrap and the supported Node and dsh runtime at /opt/agentgate/node and /opt/agentgate/deepseek. Allow unprivileged user namespaces for the AgentGate service. Use root-owned, read-only runtime directories. The application starts an isolated worker for each Developer turn. It mounts one private project and its session home under the application data directory. No owner sockets or host network are available inside this worker. Back up these directories with the server data. Check memory and process limits for the web service because the isolated worker runs in its cgroup. Test with a disposable project and the Developer's own key before granting access.

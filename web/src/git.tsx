@@ -29,14 +29,22 @@ type Snapshot = {
   notice?: string;
 };
 type Page = "Changes" | "Sync" | "Branches";
-export function GitButton({ workspace }: { workspace: Workspace }) {
+export function GitButton({
+  workspace,
+  chat = false,
+}: {
+  workspace: Workspace;
+  chat?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
         className="git-button"
-        aria-label={"Git in " + label(workspace.path)}
+        aria-label={
+          chat ? "Git for active chat" : "Git in " + label(workspace.path)
+        }
         title="Review changes, commit, pull or push"
         onClick={() => setOpen(true)}
       >

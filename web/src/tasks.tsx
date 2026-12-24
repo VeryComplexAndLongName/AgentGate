@@ -16,7 +16,7 @@ type Task = {
   id: number;
   actor: string;
   project: string;
-  kind: "codex" | "deepseek" | "git";
+  kind: "codex" | "deepseek" | "git" | "openspec";
   action: string;
   chat?: number;
   model?: string;
@@ -70,9 +70,11 @@ function TaskRow({
       ? "Codex"
       : task.kind === "deepseek"
         ? "DeepSeek"
-        : "Git";
+        : task.kind === "openspec"
+          ? "OpenSpec"
+          : "Git";
   const name =
-    task.kind === "git"
+    task.kind === "git" || task.kind === "openspec"
       ? agent + " " + (task.action === "addRemote" ? "add remote" : task.action)
       : agent;
   const active = task.status === "running" || task.status === "queued";
@@ -193,20 +195,7 @@ export function Tasks() {
     }
   }
   return (
-    <main className="task-page">
-      <section className="hero">
-        <div className="intro page">
-          <div>
-            <div className="tag">
-              <ListChecks />
-              AgentGate Server
-            </div>
-            <h1>Tasks</h1>
-            <p>Follow agent runs, repository clones and Git changes.</p>
-          </div>
-          <img className="art" src="/network.svg" alt="" />
-        </div>
-      </section>
+    <section className="task-page card">
       <div className="page content">
         <div className="row task-toolbar">
           <h2>Run history</h2>
@@ -294,6 +283,6 @@ export function Tasks() {
           </div>
         )}
       </div>
-    </main>
+    </section>
   );
 }

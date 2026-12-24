@@ -74,7 +74,10 @@ test("DeepSeek previews, activities, Git confirmation and reload", async ({
     "settings/deepseek": { enabled: true, saved: true },
     codex: { account: { type: "" } },
     health: { platform: "linux", arch: "amd64" },
-    agents: [],
+    agents: [
+      { id: "codex", name: "Codex", available: true },
+      { id: "deepseek", name: "DeepSeek", available: true },
+    ],
     clone: { enabled: false, job: {} },
     workspaces: [{ id: 1, path: "/projects/app", agent: "codex" }],
     chats: [thread],
@@ -164,7 +167,10 @@ test("format streamed and saved chat messages across window sizes", async ({
     // The catalog can request clone status before the chat route mounts.
     clone: { enabled: false, job: { state: "" } },
     health: { platform: "linux", arch: "amd64" },
-    agents: [],
+    agents: [
+      { id: "codex", name: "Codex", available: true },
+      { id: "deepseek", name: "DeepSeek", available: true },
+    ],
     workspaces: [{ id: 1, path: "/projects/demo", agent: "codex" }],
     chats: [thread],
     codex: {
@@ -300,7 +306,7 @@ test("format streamed and saved chat messages across window sizes", async ({
     await page.setViewportSize({ width, height });
     if (width === 820)
       await page.getByRole("button", { name: "Use dark theme" }).click();
-    const box = await page.locator(".conversation").boundingBox();
+    const box = await page.locator(".chat").boundingBox();
     expect(width - box!.x - box!.width).toBeGreaterThanOrEqual(7);
     expect(width - box!.x - box!.width).toBeLessThanOrEqual(17);
     expect(height - box!.y - box!.height).toBeLessThanOrEqual(17);

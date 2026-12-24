@@ -81,6 +81,10 @@ func TestSessions(t *testing.T) {
 	b.do("POST", "users", creds, 201)
 	viewer.do("POST", "auth/login", creds, 200)
 	viewer.do("GET", "workspaces", "", 200)
+	viewer.do("GET", "resources", "", 403)
+	viewer.do("GET", "workspaces/1/openspec", "", 403)
+	b.do("GET", "resources", "", 200)
+	b.do("POST", "workspaces/1/git", `{"action":"openspec-init"}`, 400)
 	for _, p := range []string{"users", "chats", "codex", "folders"} {
 		viewer.do("GET", p, "", 403)
 	}
