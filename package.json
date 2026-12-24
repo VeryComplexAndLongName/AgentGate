@@ -8,7 +8,8 @@
     "workbench": "openspec-ui-cli open workbench --cwd .",
     "diagnose": "openspec-ui-cli diagnose workspace --cwd .",
     "specs": "openspec validate --all --strict",
-    "check": "npm run specs && npm run build && go vet ./... && go test -count=1 ./... && go build -o bin/ ./cmd/agentgate",
+    "release:note": "node scripts/release-history.mjs --record",
+    "check": "node scripts/release-history.mjs && npm run specs && npm run build && go vet ./... && go test -count=1 ./... && go build -o bin/ ./cmd/agentgate",
     "test:ui": "playwright test"
   },
   "dependencies": {

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "repository": "VeryComplexAndLongName/AgentGate",
+  "products": [
+    {
+      "id": "agentgate",
+      "name": "AgentGate Workbench",
+      "version": "0.4.0-preview",
+      "prerelease": true,
+      "released_at": "2026-12-24T10:07:32Z",
+      "summary": "Developers can work in private folders with personal DeepSeek keys. The server rotates between accounts with queued work.",
+      "links": {
+        "release": "https://github.com/VeryComplexAndLongName/AgentGate/commit/a3e5668b2f148d497141457425a33737027c0a92"
+      }
+    },
+    {
+      "id": "agentgate",
+      "name": "AgentGate Workbench",
+      "version": "0.3.0-preview",
+      "prerelease": true,
+      "released_at": "2026-12-24T09:30:23Z",
+      "summary": "Track launches and queued work in Tasks. Build a Linux package with the web client included and check the server version in the header.",
+      "links": {
+        "release": "https://github.com/VeryComplexAndLongName/AgentGate/commit/0020917d282a25abb82699357883e7c380e0e960"
+      }
+    }
+  ]
+}
