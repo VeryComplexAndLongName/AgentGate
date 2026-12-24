@@ -9,10 +9,10 @@ The server must stay online. If the agent needs your decision, it can wait for y
 ## What can I do with AgentGate?
 
 - **Run a long task on a private VM.** Connect over SSH and choose a frontier model available to your account. Codex or DeepSeek works on the server checkout while your computer is off. [Remote setup and diagram](docs/workflows.md#remote-development-on-a-private-vm)
-- **Track every launch.** Open **Tasks** to inspect the queue, start and finish times, model, effort and result. Stop a coding task from any signed-in owner device. [Tasks and queue](docs/workflows.md#tasks-and-queue)
+- **Track every launch.** Open **Tasks** to inspect the queue, start and finish times, model, effort and result. Stop your own tasks from any signed-in device. The owner can stop any coding turn. [Tasks and queue](docs/workflows.md#tasks-and-queue)
 - **Develop from a specification.** Use OpenSpec in the repository to plan and validate a change. Run OpenSpec Workbench separately for that checkout, then use AgentGate to review the code and publish the branch. [OpenSpec workflow](docs/workflows.md#develop-from-an-openspec-change)
 - **Take a change through review.** Clone a GitHub, GitLab.com or Gitea repository, inspect diffs, commit selected files and push. Ask either agent to open a PR or MR, inspect CI and request a merge. [Git and review](docs/git.md#git-from-chat)
-- **Manage access.** The first account created with the setup code becomes the sole administrator (**Owner**). Only the owner can manage users. Viewers can inspect the project catalog and agent availability. [Access and recovery](docs/workflows.md#owner-and-viewer-access)
+- **Manage access.** The first account created with the setup code becomes the sole administrator (**Owner**). Only the owner can manage users. Developers work in private folders with personal DeepSeek keys. Viewers can inspect the project catalog and agent availability. [Access and recovery](docs/workflows.md#owner-and-viewer-access)
 
 **Remote access risk.** SSH forwarding requires no VPN. Check whether the provider permits use from both your location and the VM's location. Using a VM to bypass regional restrictions may violate the provider's terms. OpenAI warns that access from an unsupported country or territory may lead to account suspension or blocking. The provider may be able to identify remote operation. **The author does not recommend using a VM to bypass regional restrictions.** Use this setup at your own risk and only where permitted. [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) | [Supported countries and territories](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)
 
@@ -20,7 +20,7 @@ The server must stay online. If the agent needs your decision, it can wait for y
 
 ![AgentGate - Git branches passing through two blue arches](docs/agentgate-cover.jpg)
 
-**Personal preview.** One owner can use Codex via ChatGPT sign-in. Optional [DeepSeek setup](docs/linux.md#deepseek-coding-worker) uses a separately billed API key. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
+**Private server preview.** One owner can use Codex via ChatGPT sign-in. Optional [DeepSeek setup](docs/linux.md#deepseek-coding-worker) uses a separately billed API key. Developers need the isolated Linux runtime. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
 
 ## Build and run
 

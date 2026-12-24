@@ -6,23 +6,36 @@ import (
 )
 
 type queuedTurn struct {
+	actor, private                                   int64
 	task, chat                                       int64
 	folder, provider, remote, message, model, effort string
 }
 
 // All queue changes happen under the same lock as Git, cloning and approvals.
+// Retain a place in the rotation for every waiting account. An account with
+// a backlog goes to the tail after dispatch, behind all other waiting users.
+func (s *chats) nextIndex() int {
+	for i, turn := range s.queue {
+		if turn.actor != s.lastActor {
+			return i
+		}
+	}
+	return 0
+}
+
 func (s *chats) waitReason(id int64) string {
 	if s.run != nil || s.gitBusy || s.clone.State == "running" || s.login != nil {
 		return "Waiting for the current operation to finish."
 	}
-	if len(s.queue) == 0 || s.queue[0].task != id {
-		return "Waiting for an earlier task."
+	if len(s.queue) == 0 || s.queue[s.nextIndex()].task != id {
+		return "Waiting for another turn in the shared queue."
 	}
 	check := s.cfg.admission
 	if check == nil {
 		check = capacity
 	}
-	return check(s.queue[0].folder, s.queue[0].provider)
+	turn := s.queue[s.nextIndex()]
+	return check(turn.folder, turn.provider)
 }
 
 func (s *chats) dispatch() {
@@ -31,21 +44,22 @@ func (s *chats) dispatch() {
 		s.retry = nil
 	}
 	for len(s.queue) > 0 {
-		turn := s.queue[0]
+		index := s.nextIndex()
+		turn := s.queue[index]
 		if s.run != nil || s.gitBusy || s.clone.State == "running" || s.login != nil {
 			return
 		}
-		if !s.valid(turn.folder) {
+		if !s.validFor(turn.folder, turn.private) {
 			if s.setTurnStatus(turn.task, turn.chat, "failed", "Workspace changed before launch.") != nil {
 				return
 			}
-			s.queue = s.queue[1:]
+			s.queue = append(s.queue[:index], s.queue[index+1:]...)
 			continue
 		}
 		var key, problem string
 		if turn.provider == "deepseek" {
 			var err error
-			key, _, err = s.accounts.deepKey()
+			key, _, err = s.accounts.keyFor(turn.private)
 			if err != nil || key == "" {
 				problem = deepKeyError
 			}
@@ -54,7 +68,7 @@ func (s *chats) dispatch() {
 			if s.setTurnStatus(turn.task, turn.chat, "failed", problem) != nil {
 				return
 			}
-			s.queue = s.queue[1:]
+			s.queue = append(s.queue[:index], s.queue[index+1:]...)
 			continue
 		}
 		if s.waitReason(turn.task) != "" {
@@ -64,7 +78,7 @@ func (s *chats) dispatch() {
 		if s.setTurnStatus(turn.task, turn.chat, "running", "") != nil {
 			return
 		}
-		s.queue = s.queue[1:]
+		s.rotate(index)
 		s.launch(turn, key)
 		return
 	}
@@ -118,4 +132,23 @@ func (s *chats) cancelQueued(chatID, taskID int64) bool {
 		return true
 	}
 	return false
+}
+
+func (s *chats) rotate(index int) {
+	turn := s.queue[index]
+	s.queue = append(s.queue[:index], s.queue[index+1:]...)
+	s.lastActor = turn.actor
+	// Rotate one account as a group. Keep that account's own order intact.
+	var next []queuedTurn
+	for _, queued := range s.queue {
+		if queued.actor != turn.actor {
+			next = append(next, queued)
+		}
+	}
+	for _, queued := range s.queue {
+		if queued.actor == turn.actor {
+			next = append(next, queued)
+		}
+	}
+	s.queue = next
 }

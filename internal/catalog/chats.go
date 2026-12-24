@@ -20,20 +20,23 @@ import (
 
 type Config struct {
 	admission                              func(string, string) string
+	isolationReady                         func() bool
 	Git                                    repository.Config
 	Data, Root, Socket, DeepSocket, GitKey string
 }
 type active struct {
-	taskID      int64
-	id          int64
-	cancel      context.CancelFunc
-	decisions   chan chatagent.Decision
-	pending     *chatagent.Approval
-	gitPending  *chatagent.Approval
-	gitDecision chan bool
-	preview     strings.Builder
+	actor, private int64
+	taskID         int64
+	id             int64
+	cancel         context.CancelFunc
+	decisions      chan chatagent.Decision
+	pending        *chatagent.Approval
+	gitPending     *chatagent.Approval
+	gitDecision    chan bool
+	preview        strings.Builder
 }
 type chats struct {
+	lastActor   int64
 	auth        *access
 	queue       []queuedTurn
 	retry       *time.Timer
@@ -180,6 +183,8 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 }
 
 type chat struct {
+	Actor     int64  `json:"actor"`
+	Project   string `json:"project,omitempty"`
 	Provider  string `json:"provider"`
 	ID        int64  `json:"id"`
 	Workspace int64  `json:"workspace"`
@@ -191,7 +196,12 @@ type chat struct {
 }
 
 func (s *chats) list(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query("SELECT id,workspace,title,status,model,effort,updated, CASE WHEN EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) THEN 'deepseek' ELSE 'codex' END FROM chats ORDER BY updated DESC,id DESC")
+	u := actor(r)
+	rows, err := s.db.Query(`SELECT c.id,c.workspace,c.title,c.status,c.model,c.effort,c.updated,
+ CASE WHEN EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=c.id) THEN 'deepseek' ELSE 'codex' END,
+ coalesce(d.uid,(SELECT id FROM users WHERE owner=1)),w.path
+ FROM chats c JOIN workspaces w ON w.id=c.workspace LEFT JOIN developer_workspaces d ON d.workspace=c.workspace
+ WHERE ?=0 OR d.uid=? ORDER BY c.updated DESC,c.id DESC`, u.scope(), u.ID)
 	if err != nil {
 		dbError(w)
 		return
@@ -200,9 +210,13 @@ func (s *chats) list(w http.ResponseWriter, r *http.Request) {
 	list := []chat{}
 	for rows.Next() {
 		var c chat
-		if rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.Status, &c.Model, &c.Effort, &c.Updated, &c.Provider) != nil {
+		var path string
+		if rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.Status, &c.Model, &c.Effort, &c.Updated, &c.Provider, &c.Actor, &path) != nil {
 			dbError(w)
 			return
+		}
+		if c.Actor != u.ID || u.Developer {
+			c.Project = filepath.Base(filepath.Dir(path))
 		}
 		list = append(list, c)
 	}
@@ -240,7 +254,7 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, err := s.auth.current(r)
-	if err != nil {
+	if err != nil || (!owner.Owner && !owner.Developer) {
 		fail(w, 401, "Sign in to continue.")
 		return
 	}
@@ -250,6 +264,11 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		var deep bool
 		var status string
 		if s.db.QueryRow("SELECT id,workspace,remote,status,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) FROM chats WHERE id=?", r.PathValue("id")).Scan(&id, &in.Workspace, &remote, &status, &deep) != nil {
+			fail(w, 404, "Conversation not found.")
+			return
+		}
+		uid, err := s.chatActor(id)
+		if err != nil || uid != owner.ID {
 			fail(w, 404, "Conversation not found.")
 			return
 		}
@@ -267,15 +286,19 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Provider = expected
 	}
+	if owner.Developer && in.Provider != "deepseek" {
+		fail(w, 403, "Developers use their own DeepSeek account.")
+		return
+	}
 	switch in.Provider {
 	case "", "codex":
 		in.Provider = "codex"
 	case "deepseek":
-		if s.cfg.DeepSocket == "" || !deepseek.Valid(in.Model, in.Effort) {
+		if (!owner.Developer && s.cfg.DeepSocket == "") || (owner.Developer && !s.cfg.isolationReady()) || !deepseek.Valid(in.Model, in.Effort) {
 			fail(w, 400, "Check the DeepSeek worker, model and reasoning effort.")
 			return
 		}
-		key, _, e := s.accounts.deepKey()
+		key, _, e := s.accounts.keyFor(owner.privateID())
 		if e != nil || key == "" {
 			fail(w, 409, deepKeyError)
 			return
@@ -290,7 +313,21 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if tx.QueryRow("SELECT path FROM workspaces WHERE id=? AND agent='codex'", in.Workspace).Scan(&folder) != nil || !s.valid(folder) {
+	var project string
+	agentID := "codex"
+	if owner.Developer {
+		agentID = "deepseek"
+	}
+	if tx.QueryRow(`SELECT w.path FROM workspaces w LEFT JOIN developer_workspaces d ON d.workspace=w.id
+ WHERE w.id=? AND coalesce(d.uid,0)=? AND w.agent=?`, in.Workspace, owner.privateID(), agentID).Scan(&folder) != nil {
+		fail(w, 400, "Select a registered coding folder under the configured root.")
+		return
+	}
+	project = filepath.Base(folder)
+	if owner.Developer {
+		project = filepath.Base(filepath.Dir(folder))
+	}
+	if !s.validFor(folder, owner.privateID()) {
 		fail(w, 400, "Select a registered coding folder under the configured root.")
 		return
 	}
@@ -306,8 +343,8 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		dbError(w)
 		return
 	}
-	turn := queuedTurn{chat: id, folder: folder, provider: in.Provider, remote: remote, message: in.Message, model: in.Model, effort: in.Effort}
-	turn.task, err = insertTask(tx, owner.ID, task{Chat: id, Workspace: in.Workspace, Project: filepath.Base(folder), Kind: in.Provider, Action: "turn", Model: in.Model, Effort: in.Effort, Status: "queued"})
+	turn := queuedTurn{actor: owner.ID, private: owner.privateID(), chat: id, folder: folder, provider: in.Provider, remote: remote, message: in.Message, model: in.Model, effort: in.Effort}
+	turn.task, err = insertTask(tx, owner.ID, task{Chat: id, Workspace: in.Workspace, Project: project, Kind: in.Provider, Action: "turn", Model: in.Model, Effort: in.Effort, Status: "queued"})
 	if err != nil {
 		dbError(w)
 		return
@@ -328,7 +365,7 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 func (s *chats) launch(turn queuedTurn, key string) {
 	id, folder := turn.chat, turn.folder
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &active{id: id, taskID: turn.task, cancel: cancel, decisions: make(chan chatagent.Decision, 1)}
+	run := &active{actor: turn.actor, private: turn.private, id: id, taskID: turn.task, cancel: cancel, decisions: make(chan chatagent.Decision, 1)}
 	s.run = run
 	req := chatagent.Request{Remote: turn.remote, Folder: folder, Prompt: turn.message, Model: turn.model, Effort: turn.effort,
 		SaveThread: func(remote string) error {
@@ -361,8 +398,10 @@ func (s *chats) launch(turn queuedTurn, key string) {
 func (s *chats) execute(ctx context.Context, run *active, req chatagent.Request, key string) {
 	defer run.cancel()
 	var err error
-	if !s.valid(req.Folder) {
+	if !s.validFor(req.Folder, run.private) {
 		err = errors.New("Workspace changed before start")
+	} else if run.private != 0 {
+		err = deepseek.RunIsolated(ctx, key, req, run.decisions)
 	} else {
 		err = s.withGit(ctx, run, req, func(req chatagent.Request) error {
 			if key != "" {
@@ -400,6 +439,11 @@ type event struct {
 func (s *chats) events(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	uid, e := s.chatActor(id)
+	if e != nil || !actor(r).canSee(uid) {
+		fail(w, 404, "Conversation not found.")
+		return
+	}
 	feed, err := s.readFeed(id, after)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Conversation not found.")
@@ -408,6 +452,9 @@ func (s *chats) events(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		dbError(w)
 		return
+	}
+	if actor(r).ID != uid {
+		feed["pending"] = nil
 	}
 	respond(w, 200, feed)
 }
@@ -465,6 +512,11 @@ func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	uid, e := s.chatActor(id)
+	if e != nil || !actor(r).canSee(uid) || (!stop && actor(r).ID != uid) {
+		fail(w, 404, "Conversation not found.")
+		return
+	}
 	if stop && s.cancelQueued(id, 0) {
 		w.WriteHeader(204)
 		return

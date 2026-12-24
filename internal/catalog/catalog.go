@@ -5,13 +5,15 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
-	_ "modernc.org/sqlite"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
+	_ "modernc.org/sqlite"
 )
 
 type workspace struct {
@@ -95,6 +97,16 @@ func fail(w http.ResponseWriter, code int, msg string) {
 func dbError(w http.ResponseWriter) { fail(w, 500, "Could not access the workspace database.") }
 
 func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, error) {
+	if cfg.isolationReady == nil {
+		cfg.isolationReady = deepseek.IsolationAvailable
+	}
+	if cfg.Data != "" {
+		data, err := filepath.Abs(cfg.Data)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Data = data
+	}
 	if cfg.Root != "" {
 		p, err := filepath.Abs(cfg.Root)
 		if err != nil {
@@ -119,6 +131,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		return nil, err
 	}
 	jobs := &chats{db: db, cfg: cfg, accounts: accounts, auth: auth}
+	auth.jobs = jobs
 	mux := http.NewServeMux()
 	auth.routes(mux)
 	accounts.routes(mux, auth)
@@ -136,6 +149,10 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		respond(w, 200, map[string]string{"status": "ok", "platform": runtime.GOOS, "arch": runtime.GOARCH, "version": Version, "build": Build})
 	})
 	mux.HandleFunc("GET /api/v1/agents", func(w http.ResponseWriter, r *http.Request) {
+		if actor(r).Developer {
+			respond(w, 200, []agent{{ID: "deepseek", Name: "DeepSeek", Available: cfg.isolationReady()}})
+			return
+		}
 		agents := []agent{{ID: "codex", Name: "OpenAI Codex"}, {ID: "claude", Name: "Claude Code"}}
 		for i, a := range agents {
 			_, err := exec.LookPath(a.ID)
@@ -144,7 +161,8 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		respond(w, 200, agents)
 	})
 	mux.HandleFunc("GET /api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
-		rows, err := db.QueryContext(r.Context(), "SELECT id, path, agent FROM workspaces ORDER BY id DESC")
+		u := actor(r)
+		rows, err := db.QueryContext(r.Context(), `SELECT w.id,w.path,w.agent FROM workspaces w LEFT JOIN developer_workspaces d ON d.workspace=w.id WHERE coalesce(d.uid,0)=? ORDER BY w.id DESC`, u.privateID())
 		if err != nil {
 			dbError(w)
 			return
@@ -156,6 +174,9 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 			if rows.Scan(&item.ID, &item.Path, &item.Agent) != nil {
 				dbError(w)
 				return
+			}
+			if u.Developer {
+				item.Path = filepath.Base(filepath.Dir(item.Path))
 			}
 			list = append(list, item)
 		}
@@ -169,8 +190,16 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		var input struct{ Path, Agent string }
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || (input.Agent != "claude" && input.Agent != "codex") {
+		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
 			fail(w, 400, "Provide a directory and a supported agent.")
+			return
+		}
+		if actor(r).Developer {
+			jobs.createPrivateWorkspace(w, r, input.Path, input.Agent)
+			return
+		}
+		if input.Agent != "claude" && input.Agent != "codex" {
+			fail(w, 400, "Unknown workspace agent.")
 			return
 		}
 		if !filepath.IsAbs(input.Path) || (runtime.GOOS == "windows" && strings.HasPrefix(filepath.ToSlash(input.Path), "//")) {
@@ -217,7 +246,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 			fail(w, 409, "Wait for the running task before removing workspaces.")
 			return
 		}
-		result, err := db.ExecContext(r.Context(), "DELETE FROM workspaces WHERE id=?", r.PathValue("id"))
+		result, err := db.ExecContext(r.Context(), "DELETE FROM workspaces WHERE id=? AND NOT EXISTS(SELECT 1 FROM developer_workspaces WHERE workspace=workspaces.id)", r.PathValue("id"))
 		if err != nil {
 			dbError(w)
 			return

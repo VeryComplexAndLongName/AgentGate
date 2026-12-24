@@ -551,7 +551,7 @@ function Editor({
   );
 }
 
-export function Settings() {
+export function Settings({ developer = false }: { developer?: boolean }) {
   const [accounts, setAccounts] = useState<Account[]>([]),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -563,7 +563,7 @@ export function Settings() {
   async function load() {
     setBusy(true);
     try {
-      const git = await request<Account[]>(endpoint);
+      const git = developer ? [] : await request<Account[]>(endpoint);
       setAccounts(git);
       const deep = await request<DeepStatus>("settings/deepseek");
       setAccounts([
@@ -624,9 +624,9 @@ export function Settings() {
         </button>
       </div>
       <p className="note">
-        AgentGate encrypts credentials on the server. Git credentials apply to
-        Git transfers and repository tools in chat. One-time tokens only apply
-        to manual transfers.
+        {developer
+          ? "Use your own DeepSeek key. AgentGate encrypts it on the server."
+          : "AgentGate encrypts credentials on the server. Git credentials apply to Git transfers and repository tools in chat. One-time tokens only apply to manual transfers."}
       </p>
       {error && <p role="alert">{error}</p>}
       {notice && (
@@ -671,7 +671,7 @@ export function Settings() {
                     <ServerCog />
                   </button>
                 )}
-                {a.saved && !a.unavailable && (
+                {!developer && a.saved && !a.unavailable && (
                   <button
                     className="icon"
                     title="Copy token"

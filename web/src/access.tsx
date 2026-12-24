@@ -18,6 +18,7 @@ export function Credentials({
     create: "Add viewer",
     reset: "Reset password",
   }[mode];
+  const [role, setRole] = useState("viewer");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -25,6 +26,7 @@ export function Credentials({
     try {
       await done(new FormData(form));
       form.reset();
+      setRole("viewer");
       setError("");
     } catch (e) {
       setError(message(e));
@@ -34,7 +36,20 @@ export function Credentials({
   }
   return (
     <form onSubmit={submit} className="card">
-      <h2>{title}</h2>
+      <h2>{mode === "create" ? "Add account" : title}</h2>
+      {mode === "create" && (
+        <label>
+          Role
+          <select
+            name="role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+          >
+            <option value="viewer">Viewer</option>
+            <option value="developer">Developer</option>
+          </select>
+        </label>
+      )}
       {mode === "setup" && (
         <label>
           Setup code
@@ -79,7 +94,7 @@ export function Credentials({
           ) : (
             <KeyRound />
           )}
-          {title}
+          {mode === "create" && role === "developer" ? "Add developer" : title}
         </button>
       </div>
     </form>
@@ -105,7 +120,7 @@ export function Users() {
     await refresh().catch((e) => setError(message(e)));
   });
   async function change(user: User, remove = false) {
-    if (remove && !confirm("Remove viewer " + user.name + "?")) return;
+    if (remove && !confirm("Remove account " + user.name + "?")) return;
     try {
       await send(
         "users/" + user.id,
@@ -123,8 +138,9 @@ export function Users() {
       <h2>Users</h2>
       <p>
         The first account created with the setup code is the sole owner. Only
-        the owner can manage users, run tasks and read conversations. Viewers
-        can see the workspace catalog and agent list.
+        the owner can manage users and see every task. Developers run DeepSeek
+        in private workspaces using their own keys. Viewers can see the owner's
+        workspace catalog and agent list.
       </p>
       {error && <p role="alert">{error}</p>}
       <ul>
@@ -133,11 +149,43 @@ export function Users() {
             <div className="grow">
               <strong>{u.name}</strong>
               <code>
-                {u.owner ? "Owner" : u.disabled ? "Disabled" : "Viewer"}
+                {u.owner ? "Owner" : u.developer ? "Developer" : "Viewer"}
+                {u.disabled && (
+                  <span>
+                    {" "}
+                    / <span>Disabled</span>
+                  </span>
+                )}
               </code>
             </div>
             {!u.owner && (
               <>
+                <select
+                  aria-label={"Role for " + u.name}
+                  value={u.developer ? "developer" : "viewer"}
+                  onChange={async (event) => {
+                    const role = event.target.value;
+                    if (
+                      !confirm(
+                        "Change " +
+                          u.name +
+                          " to " +
+                          role +
+                          " and revoke existing sessions?",
+                      )
+                    )
+                      return;
+                    try {
+                      await send("users/" + u.id, { role }, "PATCH");
+                      await refresh();
+                    } catch (e) {
+                      setError(message(e));
+                    }
+                  }}
+                >
+                  <option value="viewer">Viewer</option>
+                  <option value="developer">Developer</option>
+                </select>
                 <button
                   className="icon"
                   title="Reset password"
@@ -156,7 +204,7 @@ export function Users() {
                 </button>
                 <button
                   className="icon"
-                  title="Remove viewer"
+                  title="Remove account"
                   aria-label={"Remove " + u.name}
                   onClick={() => change(u, true)}
                 >

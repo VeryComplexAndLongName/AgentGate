@@ -52,11 +52,13 @@ type Catalog = { agents: Agent[]; workspaces: Workspace[]; health: Health };
 type Action = { kind: "add" } | { kind: "forget"; workspace: Workspace };
 
 function WorkspaceDialog({
+  developer,
   action,
   catalog,
   close,
   refresh,
 }: {
+  developer?: boolean;
   action: Action;
   catalog: Catalog;
   close: () => void;
@@ -69,7 +71,7 @@ function WorkspaceDialog({
   const add = action.kind === "add";
   useEffect(() => {
     dialog.current?.showModal();
-    if (add)
+    if (add && !developer)
       request<{ root: string; folders: string[] }>("folders")
         .then(setFolders)
         .catch((e) => setError(message(e)));
@@ -113,7 +115,23 @@ function WorkspaceDialog({
             <X />
           </button>
         </div>
-        {action.kind === "add" ? (
+        {add && developer ? (
+          <>
+            <label>
+              Workspace name
+              <input
+                name="path"
+                autoFocus
+                required
+                autoComplete="off"
+                maxLength={120}
+                placeholder="my-project"
+              />
+            </label>
+            <input type="hidden" name="agent" value="deepseek" />
+            <p>Creates a private project folder for DeepSeek on this server.</p>
+          </>
+        ) : action.kind === "add" ? (
           <>
             <label>
               Directory on the server
@@ -226,7 +244,8 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
   const [collapsed, setCollapsed] = useState(false);
   const [page, id] = route.slice(1).split("/");
   const agentsView = page === "agents";
-  const chatView = user.owner && page === "chat";
+  const coding = user.owner || user.developer;
+  const chatView = coding && page === "chat";
   const { owner } = user;
   const catalogRead = useRef(0);
   async function refresh(background = false) {
@@ -331,11 +350,11 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
         </button>
         {[
           { name: "Workspaces", icon: Folder, visible: true },
-          { name: "Chat", icon: MessageSquare, visible: owner },
-          { name: "Tasks", icon: ListChecks, visible: owner },
+          { name: "Chat", icon: MessageSquare, visible: coding },
+          { name: "Tasks", icon: ListChecks, visible: coding },
           { name: "Agents", icon: Terminal, visible: true },
           { name: "Users", icon: UsersRound, visible: owner },
-          { name: "Settings", icon: Gear, visible: owner },
+          { name: "Settings", icon: Gear, visible: coding },
         ]
           .filter((item) => item.visible)
           .map(({ name, icon: Icon }) => (
@@ -355,9 +374,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
             </a>
           ))}
       </nav>
-      {page === "settings" && owner ? (
-        <Settings />
-      ) : page === "tasks" && owner ? (
+      {page === "settings" && coding ? (
+        <Settings developer={user.developer} />
+      ) : page === "tasks" && coding ? (
         <Tasks />
       ) : page === "password" ? (
         <main className="page content">
@@ -375,8 +394,11 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
       ) : chatView && data ? (
         <Chat
           userID={user.id}
+          developer={user.developer}
           route={id || ""}
-          workspaces={data.workspaces.filter((w) => w.agent === "codex")}
+          workspaces={data.workspaces.filter(
+            (w) => w.agent === "codex" || w.agent === "deepseek",
+          )}
         />
       ) : (
         <main>
@@ -401,14 +423,16 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                 <p>
                   {agentsView
                     ? "Manage your coding connection on the server."
-                    : "Register a project directory and choose its preferred coding agent."}
+                    : user.developer
+                      ? "Create a private project folder and work on it with DeepSeek."
+                      : "Register a project directory and choose its preferred coding agent."}
                 </p>
                 {agentsView ? (
                   <a className="link" href="#workspaces">
                     View workspaces <ArrowRight />
                   </a>
                 ) : (
-                  owner && (
+                  coding && (
                     <div className="workspace-actions">
                       <button
                         className="primary"
@@ -418,7 +442,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                         <Plus />
                         Add workspace
                       </button>
-                      <CloneRepository refresh={refresh} />
+                      {owner && <CloneRepository refresh={refresh} />}
                     </div>
                   )
                 )}
@@ -451,9 +475,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
               <p role="status">Reading catalog...</p>
             ) : agentsView ? (
               <>
-                {owner && (
+                {coding && (
                   <>
-                    <AgentAccount />
+                    {owner && <AgentAccount />}
                     <a className="link" href="#settings">
                       <Gear /> DeepSeek API key
                     </a>
@@ -483,7 +507,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                   ))}
                 </ul>
                 <p className="note">
-                  Only Codex supports chat. Claude Code is listed for discovery.
+                  {user.developer
+                    ? "Use your own DeepSeek key with a private workspace."
+                    : "Codex and DeepSeek support chat. Claude Code is listed for discovery."}
                 </p>
               </>
             ) : data.workspaces.length ? (
@@ -495,13 +521,13 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                     </span>
                     <div className="grow">
                       <strong>{label(w.path)}</strong>
-                      <code>{w.path}</code>
+                      {!user.developer && <code>{w.path}</code>}
                     </div>
                     <span className="agent">
                       {data.agents.find((a) => a.id === w.agent)?.name}
                     </span>
                     {owner && <GitButton workspace={w} />}
-                    {owner && w.agent === "codex" && (
+                    {coding && w.agent !== "claude" && (
                       <a
                         href={"#chat/new-" + w.id}
                         className="link"
@@ -550,6 +576,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
       )}
       {action && data && (
         <WorkspaceDialog
+          developer={user.developer}
           action={action}
           catalog={data}
           close={() => setAction(undefined)}

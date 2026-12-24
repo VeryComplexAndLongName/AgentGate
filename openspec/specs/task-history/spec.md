@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Let the owner inspect and control individual launches from any signed-in device.
+Let Developers inspect and control their own launches and the owner oversee all accounts from any signed-in device.
 
 ## Requirements
 
 ### Requirement: Durable task list
-The service SHALL expose a paginated, owner-only history of accepted coding turns, clones and Git changes with task identity, owner, project, operation, relevant parameters, timestamps and status.
+The service SHALL expose a paginated, account-scoped history of accepted coding turns, clones and Git changes with task identity, owner, project, operation, relevant parameters, timestamps and status.
 
 #### Scenario: Repeated turns
 - **WHEN** the owner sends another message in an existing conversation
@@ -26,7 +26,7 @@ The service SHALL queue accepted coding turns when the worker is busy or resourc
 
 #### Scenario: Deferred launch
 - **WHEN** capacity becomes available
-- **THEN** the server starts eligible work in queue order without another browser request
+- **THEN** the server starts eligible work in rotation between accounts and in submission order per account without another browser request
 
 #### Scenario: Stop a launch
 - **WHEN** the owner stops a queued or running turn
@@ -46,3 +46,10 @@ The service SHALL display its version and build identifier and provide them in t
 #### Scenario: Identify a deployment
 - **WHEN** a user opens the application
 - **THEN** the displayed identity matches the responding server
+
+### Requirement: Task ownership
+The service SHALL restrict Developers to their own tasks and permit the owner to inspect and stop any task.
+
+#### Scenario: Scoped controls
+- **WHEN** a Developer views the queue or sends a stop request
+- **THEN** only that account's visible tasks are returned or affected
