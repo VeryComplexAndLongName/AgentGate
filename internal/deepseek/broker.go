@@ -117,13 +117,17 @@ func (s *answerStream) observe(b []byte) {
 	}
 }
 
+func providerClient() *http.Client {
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
 func serve(ctx context.Context, key string, preview func(string)) (string, func(), error) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
 	}
 	ticket := nonce()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := providerClient()
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384, Handler: broker(ctx, key, ticket, client, preview)}
 	go server.Serve(l)
 	return l.Addr().String() + " " + ticket + "\n", func() { server.Close() }, nil

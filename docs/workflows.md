@@ -63,7 +63,13 @@ Visible pages refresh periodically. Allow a few seconds for another device's cha
 
 The first account created with the private, single-use setup code becomes the sole administrator (**Owner**). Only the owner can create and manage other accounts. Choose a unique password of at least 12 characters. Sessions expire after seven days. Use the header to change your password, sign out or switch between light and dark themes.
 
-In **Users**, the owner can add a viewer, reset a viewer password, disable or restore access and remove the viewer. A viewer can see workspace paths and agent availability. Only the owner can change registrations, configure credentials, run agents, use Git and read chats. Disabling a viewer or resetting their password revokes their sessions. [Access requirements](../openspec/specs/operator-access/spec.md)
+In **Users**, choose **Viewer** (default) or **Developer**. The owner can change roles, reset passwords and disable or restore access. These changes revoke existing sessions. Stop a user's active and queued turns before disabling the account or changing its role. Disable accounts with retained workspaces or tasks to preserve their history.
+
+- **Viewer** can see the owner's workspace catalog and agent availability.
+- **Developer** opens **Workspaces / Add workspace**, enters a folder name and saves a personal key in **Settings / Credentials**. Select **Chat** to start DeepSeek. Each account sees only its own projects, conversations and tasks. A second device signed in to the same account sees the same history.
+- **Owner** can read every conversation and stop any coding turn. Only the initiating user can continue a conversation or approve its requests. Codex, repository cloning and saved Git credentials belong to the owner.
+
+Developers need the [isolated Linux runtime](linux.md#deepseek-coding-worker). [Access requirements](../openspec/specs/operator-access/spec.md)
 
 ## Workspaces and coding agents
 
@@ -77,7 +83,7 @@ In **Users**, the owner can add a viewer, reset a viewer password, disable or re
 | DeepSeek | Install the [ACP worker](linux.md#deepseek-coding-worker) and add a key under **Settings / Credentials**. Choose DeepSeek in a new chat. | A saved key indicates local configuration. The provider can still reject it when you send a message. Replace it in Settings if needed. Usage is billed separately. |
 | Claude Code | Check **Agents** for CLI discovery or select it as a workspace preference. | The current release supports discovery and registration only. |
 
-For a missing or unreadable DeepSeek key, check the worker and the server encryption key. The owner can replace, delete or explicitly copy a saved DeepSeek key with password confirmation. See [credential handling](../SECURITY.md). Keep credentials out of prompts and project files.
+For a missing or unreadable DeepSeek key, check the worker and the server encryption key. Users can replace or delete their own DeepSeek key. Only the owner can copy the owner key with password confirmation. See [credential handling](../SECURITY.md). Keep credentials out of prompts and project files.
 
 ## Chat, approvals and recovery
 
@@ -90,15 +96,15 @@ The transcript renders Markdown, including headings, lists, links, tables and co
 
 ## Tasks and queue
 
-The owner can open **Tasks** from the collapsible menu. Each accepted coding turn has a separate ID, even in a continuing conversation. The history starts at upgrade. Earlier conversations remain in **Chat**. Tasks also records repository clones and direct Git changes. Read-only status checks and previews are excluded. Agent Git activity appears inside its parent conversation.
+Open **Tasks** from the collapsible menu. Developers see their own launches. The owner sees all accounts. Each accepted coding turn has a separate ID, even in a continuing conversation. History starts with the first launch recorded by the server. Earlier conversations remain in **Chat**. Tasks also records repository clones and direct Git changes. Read-only status checks and previews are excluded. Agent Git activity appears inside its parent conversation.
 
 Filter by status and browse 25 launches per page. The list shows the project, operator, operation, model and effort or Git branch where available, submission or start time, finish time and duration. Times use the browser's local time zone. Open a conversation to see the result. The task list omits prompts, credentials and command output. Forgetting a workspace removes its linked tasks and chats.
 
-The server runs one coding turn at a time. Start an independent conversation to submit another task. Up to 32 turns can wait in submission order. A turn waits while the worker is busy, a clone or Git change is active, or Linux capacity is insufficient. A second message to an already active conversation is refused. The queue checks the project and the DeepSeek key again before dispatch.
+The server runs one coding turn at a time. Start an independent conversation to submit another task. Up to 32 turns can wait across all accounts. The scheduler rotates between users with work waiting and preserves submission order for each user. For example, if Alice is running and both Alice and Bob have queued turns, Bob runs next. A turn waits while the worker is busy, a clone or Git change is active, or Linux capacity is insufficient. A second message to an already active conversation is refused. The queue checks the project and the DeepSeek key again before dispatch.
 
 On Linux, admission requires at least 512 MiB of free space on the checkout volume, available RAM of 2560 MiB for Codex or 2048 MiB for DeepSeek, and a one-minute load average below the CPU count. These estimates include a memory reserve. Builds may need more. Local non-Linux development uses serial execution without these Linux metrics. The service retries blocked turns every five seconds.
 
-Cancel a queued turn or request interruption of an active one. **Stop all** targets the displayed set of coding task IDs across all pages. A clone or direct Git operation runs to its own completion or timeout. After a restart, queued and running tasks are recorded as interrupted. Review the checkout before resubmitting. [Task requirements](../openspec/specs/task-history/spec.md)
+Cancel a queued turn or request interruption of an active one. **Stop all** targets the visible account scope across all pages. The owner can stop all users. Developers can stop only their own turns. A clone or direct Git operation runs to its own completion or timeout. After a restart, queued and running tasks are recorded as interrupted. Review the checkout before resubmitting. [Task requirements](../openspec/specs/task-history/spec.md)
 
 ## Develop from an OpenSpec change
 

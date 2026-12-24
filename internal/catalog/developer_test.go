@@ -1,0 +1,95 @@
+package catalog
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestDeveloperScope(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(filepath.Join(dir, "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg := Config{Data: dir, Root: dir, admission: func(string, string) string { return "Waiting for capacity." }, isolationReady: func() bool { return true }}
+	h, err := Handler(db, fstest.MapFS{}, addr, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := owner(t, h, dir)
+	folder := filepath.Join(dir, "project")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	admin.do("POST", "workspaces", fmt.Sprintf(`{"path":%q,"agent":"codex"}`, folder), 201)
+	admin.do("POST", "chats", `{"workspace":1,"message":"owner-only"}`, 202)
+	const credentials = `{"name":"alice","password":"testing-only-123"}`
+	admin.do("POST", "users", credentials, 201)
+	dev := &browser{t: t, h: h}
+	dev.do("POST", "auth/login", credentials, 200)
+	dev.do("GET", "tasks", "", 403)
+	admin.do("PATCH", "users/2", `{"role":"developer"}`, 204)
+	dev.do("GET", "tasks", "", 401)
+	dev.do("POST", "auth/login", credentials, 200)
+	for _, path := range []string{"users", "codex", "settings/git", "folders", "clone"} {
+		dev.do("GET", path, "", 403)
+	}
+	dev.do("POST", "workspaces", `{"path":"../other","agent":"deepseek"}`, 400)
+	dev.do("POST", "workspaces", `{"path":"mine","agent":"deepseek"}`, 201)
+	if got := dev.do("GET", "workspaces", "", 200); strings.Contains(got, dir) || !strings.Contains(got, "mine") {
+		t.Fatal(got)
+	}
+	if strings.Contains(admin.do("GET", "workspaces", "", 200), "mine") {
+		t.Fatal("private workspace exposed")
+	}
+	const turn = `{"workspace":2,"message":"private","provider":"deepseek","model":"deepseek-flash","effort":"low"}`
+	admin.do("PUT", "settings/deepseek", `{"token":"owner-key"}`, 204)
+	dev.do("POST", "chats", turn, 409)
+	dev.do("PUT", "settings/deepseek", `{"token":"test-personal-key"}`, 204)
+	dev.do("POST", "settings/deepseek/copy", "{}", 403)
+	dev.do("POST", "chats", strings.Replace(turn, "workspace\":2", "workspace\":1", 1), 400)
+	dev.do("POST", "chats", turn, 202)
+	dev.do("POST", "chats", turn, 202)
+	dev.do("GET", "chats/1/events", "", 404)
+	dev.do("POST", "chats/1/interrupt", "{}", 404)
+	dev.do("POST", "tasks/1/stop", "{}", 404)
+	dev.do("POST", "tasks/stop", `{"ids":[1,2]}`, 204)
+	if got := dev.do("GET", "tasks", "", 200); strings.Contains(got, "owner") || !strings.Contains(got, `"active":[3]`) {
+		t.Fatal(got)
+	}
+	if got := dev.do("GET", "chats", "", 200); strings.Contains(got, "owner-only") || !strings.Contains(got, "private") {
+		t.Fatal(got)
+	}
+	if got := admin.do("GET", "tasks", "", 200); !strings.Contains(got, `"active":[1,3]`) {
+		t.Fatal(got)
+	}
+	admin.do("GET", "chats/2/events", "", 200)
+	admin.do("POST", "chats/2/messages", turn, 404)
+	admin.do("PATCH", "users/2", `{"disabled":true}`, 409)
+	admin.do("POST", "tasks/3/stop", "{}", 204)
+	admin.do("POST", "tasks/1/stop", "{}", 204)
+	admin.do("DELETE", "users/2", "", 409)
+	admin.do("PATCH", "users/2", `{"role":"viewer"}`, 204)
+	dev.do("GET", "tasks", "", 401)
+	dev.do("POST", "auth/login", credentials, 200)
+	dev.do("GET", "chats", "", 403)
+}
+
+func TestAccountRotation(t *testing.T) {
+	s := &chats{lastActor: 1}
+	for i, uid := range []int64{1, 1, 2, 2, 3, 1, 3} {
+		s.queue = append(s.queue, queuedTurn{actor: uid, task: int64(i + 1)})
+	}
+	for _, want := range []int64{3, 1, 5, 4, 2, 7, 6} {
+		index := s.nextIndex()
+		if got := s.queue[index].task; got != want {
+			t.Fatalf("got %d, want %d", got, want)
+		}
+		s.rotate(index)
+	}
+}

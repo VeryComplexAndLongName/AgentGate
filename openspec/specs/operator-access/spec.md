@@ -20,3 +20,10 @@ AgentGate SHALL require an initial local secret to enroll the sole owner and SHA
 #### Scenario: Revoke access
 - **WHEN** the owner disables a viewer or resets their password
 - **THEN** the viewer's previous sessions stop working
+
+### Requirement: Developer role
+Only the owner SHALL assign or revoke the Developer role. The default role for new non-owner accounts SHALL remain Viewer.
+
+#### Scenario: Role change
+- **WHEN** the owner changes a role
+- **THEN** existing sessions expire and the account uses the new permissions after login
