@@ -1,5 +1,6 @@
 import { useGitAccount, AccountHint } from "./settings";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useVisibleRefresh } from "./useVisibleRefresh";
 import { GitFork, MessageSquare, X } from "lucide-react";
 import { request, send, message, type Workspace } from "./api";
 type Job = {
@@ -16,37 +17,26 @@ export function CloneRepository({ refresh }: { refresh: () => Promise<void> }) {
     [error, setError] = useState(""),
     [open, setOpen] = useState(false);
   const [result, setResult] = useState<Job>();
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  const cloneRead = useRef(0);
   const running = info?.job.state === "running";
-  useEffect(() => {
-    let closed = false,
-      timer: number;
-    async function read() {
+  useVisibleRefresh(
+    async () => {
+      const read = ++cloneRead.current;
       try {
         const value = await request<Info>("clone");
-        if (closed) return;
+        if (read !== cloneRead.current) return;
         setInfo(value);
         setError("");
-        if (value.job.state !== "running") {
-          if (running) {
-            setResult(value.job);
-            await refreshRef.current();
-          }
-          return;
+        if (running && value.job.state !== "running") {
+          setResult(value.job);
+          await refresh();
         }
       } catch (e) {
-        if (closed) return;
-        setError(message(e));
+        if (read === cloneRead.current) setError(message(e));
       }
-      if (!closed) timer = window.setTimeout(read, 1800);
-    }
-    void read();
-    return () => {
-      closed = true;
-      clearTimeout(timer);
-    };
-  }, [running]);
+    },
+    running ? 1800 : 4000,
+  );
   return (
     <>
       <button
@@ -80,6 +70,7 @@ export function CloneRepository({ refresh }: { refresh: () => Promise<void> }) {
           info={info}
           close={() => setOpen(false)}
           started={(job) => {
+            cloneRead.current++;
             setInfo({ ...info, job });
             setOpen(false);
           }}

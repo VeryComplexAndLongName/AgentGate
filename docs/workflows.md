@@ -3,6 +3,7 @@
 AgentGate keeps development work running on your server when your computer is off. Start with [use cases and installation](../README.md). For planned screens, see [Design prototype](#design-prototype).
 
 - [Remote development on a private VM](#remote-development-on-a-private-vm)
+- [Switch between devices](#switch-between-devices)
 - [Owner and viewer access](#owner-and-viewer-access)
 - [Workspaces and coding agents](#workspaces-and-coding-agents)
 - [Chat, approvals and recovery](#chat-approvals-and-recovery)
@@ -15,7 +16,7 @@ AgentGate keeps development work running on your server when your computer is of
 Use a dedicated VM where your provider permits the service. Check the rules for the person using the account, the account itself and the server. With authorized access, you can work from a browser on a laptop without a VPN. The SSH tunnel carries the AgentGate UI and API traffic. The VM runs the tools and holds the project.
 
 ```text
-Your laptop                       Private development VM
+Laptop or phone                   Private development VM
 Browser                           AgentGate Server
 127.0.0.1:8787  -- SSH tunnel --> 127.0.0.1:8787
                                   |
@@ -43,9 +44,23 @@ Browser                           AgentGate Server
 
 The worker sees the checkout, its environment and the instructions supplied by AgentGate. Model requests normally leave from the VM. The provider can still receive account, device, network and usage information, including during sign-in on another device. Prompts and project content may also reveal how the work is being done. AgentGate offers no guarantee that a provider or agent cannot identify remote operation. [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) | [AgentGate security](../SECURITY.md)
 
+## Switch between devices
+
+1. On your computer, send a task and wait for the conversation to show that it has started. Note the project and conversation title.
+2. On your phone, use a trusted SSH client that supports local forwarding. Configure a separate key for the phone and forward local `127.0.0.1:8787` to `127.0.0.1:8787` on the same VM. Keep the tunnel open while using the browser. See [Linux and SSH setup](linux.md#installation).
+3. Open [AgentGate on loopback](http://127.0.0.1:8787) and sign in with the same AgentGate owner credentials. Open **Chat** and select the conversation. You can check progress, respond to a pending request or stop the active task. A decision made on one device applies to all sessions. The server rejects a second answer to the same request.
+
+| What you see | Where it lives |
+| --- | --- |
+| Registered workspaces, user accounts, sent messages, replies, recorded activity and conversation status | On the server. These survive a browser disconnect. Each authorized device reads the same records. |
+| Current response preview, unresolved approvals and current or last clone job | In the running service. A restart clears temporary state and marks unfinished turns interrupted. |
+| Unsent drafts, theme, open screen and scroll position | In the current browser. Send a message before switching devices if you need it in the shared history. |
+
+Visible pages refresh periodically. Allow a few seconds for another device's changes to appear. Each browser has its own login session. Signing out on one device leaves the others connected. Changing the password revokes all sessions for that account. The server runs one coding turn at a time. **Conversations** shows its status and history. The multi-server task dashboard belongs to the design prototype.
+
 ## Owner and viewer access
 
-Use the private setup code once to enroll the sole owner. Choose a unique password of at least 12 characters. Sessions expire after seven days. Use the header to change your password, sign out or switch between light and dark themes. Changing your password revokes previous sessions.
+The first account created with the private, single-use setup code becomes the sole administrator (**Owner**). Only the owner can create and manage other accounts. Choose a unique password of at least 12 characters. Sessions expire after seven days. Use the header to change your password, sign out or switch between light and dark themes.
 
 In **Users**, the owner can add a viewer, reset a viewer password, disable or restore access and remove the viewer. A viewer can see workspace paths and agent availability. Only the owner can change registrations, configure credentials, run agents, use Git and read chats. Disabling a viewer or resetting their password revokes their sessions. [Access requirements](../openspec/specs/operator-access/spec.md)
 

@@ -85,6 +85,11 @@ func TestSessions(t *testing.T) {
 		viewer.do("GET", p, "", 403)
 	}
 	viewer.do("POST", "workspaces", "{}", 403)
+	viewer.do("POST", "users", creds, 403)
+	viewer.do("PATCH", "users/1", `{"disabled":true}`, 403)
+	viewer.do("DELETE", "users/2", "", 403)
+	viewer.do("POST", "chats/1/interrupt", "{}", 403)
+	viewer.do("POST", "chats/1/decision", "{}", 403)
 	viewer.do("POST", "workspaces/1/git", `{"action":"status"}`, 403)
 	b.do("POST", "workspaces/1/git", `{"action":"status","directory":"/tmp"}`, 400)
 	viewer.do("GET", "settings/deepseek", "", 403)
@@ -148,8 +153,14 @@ func TestDetachedTurn(t *testing.T) {
 	}()
 	body := `{"workspace":1,"message":"test","model":"test","effort":"high"}`
 	b.do("POST", "chats", body, 202)
-	b.do("POST", "auth/logout", "", 204)
-	b.do("POST", "auth/login", `{"name":"owner","password":"testing-only-123"}`, 200)
+	phone := &browser{t: t, h: h}
+	phone.do("POST", "auth/login", `{"name":"owner","password":"testing-only-123"}`, 200)
+	if phone.cookie.Value == b.cookie.Value {
+		t.Fatal("expected independent sessions")
+	}
+	if phone.do("GET", "chats", "", 200) != b.do("GET", "chats", "", 200) {
+		t.Fatal("different conversation lists")
+	}
 	wait := func(status string) string {
 		for range 200 {
 			s := b.do("GET", "chats/1/events", "", 200)
@@ -169,13 +180,23 @@ func TestDetachedTurn(t *testing.T) {
 	b.do("POST", "workspaces/1/git", `{"action":"commit"}`, 409)
 	b.do("DELETE", "workspaces/1", "", 409)
 	b.do("POST", "chats/1/decision", `{"id":"stale","accept":true}`, 409)
-	b.do("POST", "chats/1/decision", fmt.Sprintf(`{"id":%q,"accept":true}`, feed.Pending.ID), 204)
+	decision := fmt.Sprintf(`{"id":%q,"accept":true}`, feed.Pending.ID)
+	if !strings.Contains(phone.do("GET", "chats/1/events", "", 200), feed.Pending.ID) {
+		t.Fatal("missing pending approval on second device")
+	}
+	phone.do("POST", "chats/1/decision", decision, 204)
+	b.do("POST", "chats/1/decision", decision, 409)
 	if !strings.Contains(wait(`"status":"completed"`), "done") {
 		t.Fatal("lost assistant reply")
 	}
+	if phone.do("GET", "chats/1/events", "", 200) != b.do("GET", "chats/1/events", "", 200) {
+		t.Fatal("different conversation histories")
+	}
 	b.do("POST", "chats/1/messages", body, 202)
 	wait(`"pending":{"id"`)
-	b.do("POST", "chats/1/interrupt", "{}", 204)
+	b.do("POST", "auth/logout", "", 204)
+	phone.do("POST", "chats/1/interrupt", "{}", 204)
+	b.do("POST", "auth/login", `{"name":"owner","password":"testing-only-123"}`, 200)
 	wait(`"status":"interrupted"`)
 	b.do("DELETE", "workspaces/1", "", 204)
 	b.do("GET", "chats/1/events", "", 404)
