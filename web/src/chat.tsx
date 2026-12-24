@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Square,
   Plus,
+  MessageSquare,
   RefreshCw,
   LogIn,
   LogOut,
@@ -238,7 +239,9 @@ function Transcript({
   entries,
   agent,
   preview,
+  model,
 }: {
+  model?: string;
   entries: Entry[];
   agent: string;
   preview: string;
@@ -263,7 +266,17 @@ function Transcript({
           <article className={e.kind === "user" ? "mine" : ""} key={e.id}>
             <div className="row">
               <strong>{e.kind === "user" ? "You" : agent}</strong>
+              {e.kind !== "user" && model && <small>{model}</small>}
               <time>{new Date(e.created * 1000).toLocaleTimeString()}</time>
+              <a
+                className="message-id"
+                href="https://github.com/VeryComplexAndLongName/AgentGate/blob/main/docs/workflows.md#workspaces-and-coding-agents"
+                target="_blank"
+                rel="noreferrer"
+                title="Chat message help"
+              >
+                AG-CHAT-{e.id}
+              </a>
               <button
                 title="Copy message"
                 aria-label="Copy message"
@@ -389,6 +402,8 @@ function SignIn({
 }
 
 export function Chat({
+  agents,
+  panel,
   userID,
   developer,
   route,
@@ -396,9 +411,12 @@ export function Chat({
 }: {
   developer?: boolean;
   userID: number;
+  agents: string[];
+  panel?: boolean;
   route: string;
   workspaces: Workspace[];
 }) {
+  const [history, setHistory] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]),
     [provider, setProvider] = useState<Provider>(),
     [error, setError] = useState("");
@@ -432,7 +450,7 @@ export function Chat({
   const [connecting, setConnecting] = useState(false);
   const [lookup, refreshProvider] = useState(0);
   useEffect(() => {
-    if (connecting || developer) return;
+    if (connecting || developer || !agents.includes("codex")) return;
     let stopped = false;
     function read() {
       request<Provider>("codex")
@@ -452,9 +470,39 @@ export function Chat({
       stopped = true;
       window.removeEventListener("focus", read);
     };
-  }, [connecting, lookup, developer]);
+  }, [connecting, lookup, developer, route, agents.includes("codex")]);
   return (
-    <main className="page chat">
+    <section className="chat card">
+      <div className="row chat-heading">
+        <div className="grow">
+          <h2>Agent chat</h2>
+          <p className="note">
+            {active?.project ||
+              workspaces.find((w) => w.id === selected)?.path ||
+              "Select or add a workspace"}
+          </p>
+        </div>
+        <button
+          className="icon"
+          aria-label="New chat"
+          title="New chat"
+          onClick={() => {
+            setHistory(false);
+            location.hash = "chat/new-" + (selected || 0);
+          }}
+        >
+          <Plus />
+        </button>
+        <button
+          className="icon"
+          aria-expanded={history}
+          aria-label="Conversations"
+          title="Conversations"
+          onClick={() => setHistory(!history)}
+        >
+          <MessageSquare />
+        </button>
+      </div>
       {connecting && (
         <SignIn
           ready={(value) => {
@@ -465,46 +513,39 @@ export function Chat({
           close={() => setConnecting(false)}
         />
       )}
-      <aside>
-        <div className="row">
-          <h2>Conversations</h2>
-          <button
-            className="icon"
-            aria-label="New chat"
-            title="New chat"
-            onClick={() => (location.hash = "chat/new-" + (selected || 0))}
-          >
-            <Plus />
-          </button>
-        </div>
-        {error && <p role="alert">{error}</p>}
-        {threads.map((t) => (
-          <a
-            key={t.id}
-            title={t.title}
-            aria-current={t.id === id ? "page" : undefined}
-            href={"#chat/" + t.id}
-          >
-            <b>{t.title}</b>
-            <small>
-              {t.provider === "deepseek" ? "DeepSeek / " : ""}
-              {label(
-                t.project ||
-                  workspaces.find((w) => w.id === t.workspace)?.path ||
-                  "",
-              )}{" "}
-              /{" "}
-              {observed?.id === t.id && id === t.id
-                ? observed.status
-                : t.status}
-            </small>
-          </a>
-        ))}
-      </aside>
+      {history && (
+        <aside>
+          <div className="row">
+            <h2>Conversations</h2>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {threads.map((t) => (
+            <a
+              key={t.id}
+              title={t.title}
+              aria-current={t.id === id ? "page" : undefined}
+              href={"#chat/" + t.id}
+              onClick={() => setHistory(false)}
+            >
+              <b>{t.title}</b>
+              <small>
+                {t.provider === "deepseek" ? "DeepSeek / " : ""}
+                {label(
+                  t.project ||
+                    workspaces.find((w) => w.id === t.workspace)?.path ||
+                    "",
+                )}{" "}
+                /{" "}
+                {observed?.id === t.id && id === t.id
+                  ? observed.status
+                  : t.status}
+              </small>
+            </a>
+          ))}
+        </aside>
+      )}
       {!workspaces.length && !id ? (
-        <a href="#workspaces" className="link">
-          Add a coding workspace first
-        </a>
+        <p className="note">Add a coding workspace first.</p>
       ) : id && !active ? (
         <p>Looking up conversation...</p>
       ) : (
@@ -517,6 +558,8 @@ export function Chat({
             (id ? "chat:" + id : "new:" + selected)
           }
           developer={developer}
+          agents={agents}
+          panel={panel}
           readOnly={!!active?.actor && active.actor !== userID}
           thread={active}
           onStatus={setObserved}
@@ -534,7 +577,7 @@ export function Chat({
           retryConnection={() => refreshProvider((n) => n + 1)}
         />
       )}
-    </main>
+    </section>
   );
 }
 const deepModels: Model[] = [
@@ -550,6 +593,8 @@ const deepModels: Model[] = [
   ),
 }));
 function Conversation({
+  agents,
+  panel,
   draftKey,
   developer,
   readOnly,
@@ -566,6 +611,8 @@ function Conversation({
   draftKey: string;
   developer?: boolean;
   readOnly: boolean;
+  agents: string[];
+  panel?: boolean;
   thread?: Thread;
   onStatus: (value: { id: number; status: string }) => void;
   workspace: number;
@@ -577,7 +624,8 @@ function Conversation({
   retryConnection: () => void;
 }) {
   const [agent, setAgent] = useState(
-    thread?.provider || (developer ? "deepseek" : "codex"),
+    thread?.provider ||
+      (developer || !agents.includes("codex") ? "deepseek" : "codex"),
   );
   const deep = agent === "deepseek",
     agentName = deep ? "DeepSeek" : "Codex";
@@ -610,12 +658,18 @@ function Conversation({
     ? deepError ||
       (state && !state.enabled
         ? "DeepSeek worker unavailable."
-        : state?.unavailable
-          ? "Cannot open the saved DeepSeek key."
-          : "")
+        : state?.invalid
+          ? "DeepSeek rejected this key. Replace it in Settings."
+          : state?.unavailable
+            ? "Cannot open the saved DeepSeek key."
+            : "")
     : codexError;
   const models = deep
-    ? state?.enabled && state.saved && !state.unavailable && !deepError
+    ? state?.enabled &&
+      state.saved &&
+      !state.invalid &&
+      !state.unavailable &&
+      !deepError
       ? deepModels
       : undefined
     : codexModels;
@@ -722,7 +776,7 @@ function Conversation({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || running || checking) return;
+    if (busy || running || checking || !agents.includes(agent)) return;
     if (!selected) {
       if (deep) return;
       if (connectionError) retryConnection();
@@ -753,8 +807,13 @@ function Conversation({
             setError("");
           }}
         >
-          {!developer && <option value="codex">Codex</option>}
-          <option value="deepseek">DeepSeek</option>
+          {!developer &&
+            (agents.includes("codex") || (id && agent === "codex")) && (
+              <option value="codex">Codex</option>
+            )}
+          {(agents.includes("deepseek") || (id && agent === "deepseek")) && (
+            <option value="deepseek">DeepSeek</option>
+          )}
         </select>
         {readOnly ? (
           <span>{thread?.project} / Read only</span>
@@ -776,7 +835,7 @@ function Conversation({
           !readOnly &&
           workspaces
             .filter((w) => w.id === workspace)
-            .map((w) => <GitButton key={w.id} workspace={w} />)}
+            .map((w) => <GitButton key={w.id} workspace={w} chat={panel} />)}
         <span role="status" className={running ? "ready" : ""}>
           {pending ? "Waiting for you" : status || "New chat"}
         </span>
@@ -791,7 +850,12 @@ function Conversation({
           </p>
         </div>
       ) : (
-        <Transcript entries={entries} agent={agentName} preview={preview} />
+        <Transcript
+          entries={entries}
+          agent={agentName}
+          preview={preview}
+          model={[thread?.model, thread?.effort].filter(Boolean).join(" / ")}
+        />
       )}
       {(error || retry) && <p role="alert">{error || retry}</p>}
       {status === "queued" && (
@@ -874,7 +938,7 @@ function Conversation({
               aria-describedby="send-hint"
               value={draft}
               onChange={(e) => updateDraft(e.target.value)}
-              disabled={deep && !selected}
+              disabled={(deep && !selected) || !agents.includes(agent)}
               onKeyDown={(e) => {
                 if (
                   e.key === "Enter" &&
@@ -959,7 +1023,7 @@ function Conversation({
                     className="icon primary"
                     title="Send message (Enter)"
                     aria-label="Send message"
-                    disabled={busy || !draft.trim()}
+                    disabled={busy || !draft.trim() || !agents.includes(agent)}
                   >
                     <ArrowUp />
                   </button>

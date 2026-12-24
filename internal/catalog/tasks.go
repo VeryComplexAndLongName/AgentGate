@@ -9,7 +9,7 @@ import (
 )
 
 // Release builds stamp the checked revision. Local Go builds use VCS metadata.
-const Version = "0.4.0-preview"
+const Version = "0.5.0-preview"
 
 var Build = ""
 

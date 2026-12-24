@@ -21,11 +21,12 @@ import (
 
 // Only the web service reads the key. Git workers receive one operation at a time.
 type gitAccounts struct {
-	db       *sql.DB
-	cfg      Config
-	keyMu    sync.Mutex
-	originMu sync.RWMutex
-	override string
+	db               *sql.DB
+	cfg              Config
+	keyMu            sync.Mutex
+	rejectedDeepSeek sync.Map
+	originMu         sync.RWMutex
+	override         string
 }
 type gitSecret struct{ Username, Token string }
 type gitAccount struct {

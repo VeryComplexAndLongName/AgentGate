@@ -1,0 +1,33 @@
+## ADDED Requirements
+
+### Requirement: Workspace navigation
+The UI SHALL show the active server, a collapsible menu and workspace controls for chat, projects and tasks.
+
+#### Scenario: Personal coding
+- **WHEN** a Developer opens the workspace
+- **THEN** only permitted projects and tasks are listed
+
+### Requirement: Real readiness
+The workbench SHALL distinguish measured server state from estimates and missing readings.
+
+#### Scenario: Unavailable measurements
+- **WHEN** the server cannot provide a reading
+- **THEN** the UI reports that reading as unavailable
+
+### Requirement: Project operations
+The service SHALL check the registered checkout and require a matching branch and commit for isolated CLI operations.
+
+#### Scenario: Missing tools
+- **WHEN** the runtime is absent
+- **THEN** the workbench hides project commands and offers the installation guide
+
+#### Scenario: Changed branch
+- **WHEN** the branch or commit changes before a confirmed operation
+- **THEN** the worker refuses the operation
+
+### Requirement: Administrative boundaries
+The UI SHALL preserve the existing server and credential boundaries.
+
+#### Scenario: Deployment
+- **WHEN** a user prepares a server installation
+- **THEN** the UI identifies the target and required checks before any privileged operation

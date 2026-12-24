@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AgentGate Workbench
-  version: 0.4.0-preview
+  version: 0.5.0-preview
 servers:
   - url: /api/v1
 security:
@@ -25,6 +25,61 @@ paths:
                   arch: { type: string }
                   version: { type: string }
                   build: { type: string, description: Checked source revision or local build identifier }
+        default: { $ref: "#/components/responses/Error" }
+  /resources:
+    get:
+      operationId: resources
+      description: Owner only. Inspect workspace storage and installed tools. Linux reports memory and one-minute load.
+      responses:
+        "200":
+          description: Server measurements in bytes and logical processors. A missing measurement is zero or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [platform, arch, os, cores, load, memory, available, free, root, rootOK, tools, checked]
+                properties:
+                  platform: { type: string }
+                  arch: { type: string }
+                  os: { type: string }
+                  cores: { type: integer }
+                  load: { type: [number, "null"] }
+                  memory: { type: integer }
+                  available: { type: integer }
+                  free: { type: integer }
+                  root: { type: string }
+                  rootOK: { type: boolean }
+                  tools: { type: object, additionalProperties: { type: boolean } }
+                  checked: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /workspaces/{id}/openspec:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: inspectProject
+      description: Owner only. Check the registered checkout and list active change folders.
+      responses:
+        "200": { $ref: "#/components/responses/ProjectCheck" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: runProjectCheck
+      description: Owner only. Verify the branch and commit before running a fixed isolated CLI operation.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, branch, head, confirm]
+              additionalProperties: false
+              properties:
+                action: { enum: [init, validate, diagnose, prepare] }
+                branch: { type: string }
+                head: { type: string }
+                confirm: { const: true }
+      responses:
+        "200": { $ref: "#/components/responses/ProjectCheck" }
         default: { $ref: "#/components/responses/Error" }
   /agents:
     get:
@@ -492,10 +547,35 @@ paths:
                   diff: { type: string }
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /settings/deepseek/check:
+    post:
+      operationId: checkDeepSeek
+      description: Check a supplied key or the caller's saved key using the provider balance endpoint without generating a message.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: { type: string, writeOnly: true, maxLength: 1024 }
+      responses:
+        "200":
+          description: Key validity and whether the account has sufficient balance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, available]
+                properties:
+                  valid: { type: boolean }
+                  available: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
   /settings/deepseek:
     get:
       operationId: readDeepSeekStatus
-      description: Owner only. Shows key metadata and whether the worker socket is installed. No provider request.
+      description: Shows the caller's key metadata and worker availability. No provider request.
       responses:
         "200":
           description: Configuration
@@ -506,6 +586,7 @@ paths:
                 required: [enabled, saved, unavailable, updated]
                 properties:
                   enabled: { type: boolean }
+                  invalid: { type: boolean, description: Last saved key check was rejected }
                   saved: { type: boolean }
                   unavailable: { type: boolean }
                   updated:
@@ -1172,7 +1253,7 @@ components:
         project: { type: string }
         workspace: { type: integer, minimum: 1 }
         chat: { type: integer, minimum: 1 }
-        kind: { enum: [codex, deepseek, git] }
+        kind: { enum: [codex, deepseek, git, openspec] }
         action: { type: string }
         model: { type: string }
         effort: { type: string }
@@ -1400,6 +1481,25 @@ components:
           properties:
             id: { type: integer, minimum: 1 }
   responses:
+    ProjectCheck:
+      description: Current project and optional CLI report
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [project, head, branch]
+            properties:
+              head: { type: string }
+              branch: { type: string }
+              notice: { type: string }
+              error: { type: string }
+              project:
+                type: object
+                required: [state, changes, harness]
+                properties:
+                  state: { enum: [missing, invalid, ready] }
+                  harness: { type: boolean }
+                  changes: { type: array, items: { type: string } }
     Error:
       description: Invalid input, forbidden origin, missing record, duplicate or database error
       content:

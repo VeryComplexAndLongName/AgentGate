@@ -45,14 +45,15 @@ type Remote struct {
 	Known  bool   `json:"known"`
 }
 type Result struct {
-	Branches []string `json:"branches"`
-	Error    string   `json:"error,omitempty"`
-	Branch   string   `json:"branch"`
-	Head     string   `json:"head"`
-	Files    []File   `json:"files"`
-	Remotes  []Remote `json:"remotes"`
-	Diff     string   `json:"diff,omitempty"`
-	Notice   string   `json:"notice,omitempty"`
+	Project  *ProjectCheck `json:"project,omitempty"`
+	Branches []string      `json:"branches"`
+	Error    string        `json:"error,omitempty"`
+	Branch   string        `json:"branch"`
+	Head     string        `json:"head"`
+	Files    []File        `json:"files"`
+	Remotes  []Remote      `json:"remotes"`
+	Diff     string        `json:"diff,omitempty"`
+	Notice   string        `json:"notice,omitempty"`
 }
 
 func failure(msg string) Result { return Result{Error: msg} }
@@ -229,6 +230,15 @@ func (cfg Config) runLocal(op Operation) Result {
 		return failure(e.Error())
 	}
 	state := g.snapshot()
+	if strings.HasPrefix(op.Action, "openspec-") && state.Error == "" {
+		if op.Action != "openspec-status" && (op.Head != state.Head || op.Branch != state.Branch) {
+			return failure("Branch or HEAD changed. Refresh the project first.")
+		}
+		result := g.workbench(op)
+		result.Head = state.Head
+		result.Branch = state.Branch
+		return result
+	}
 	if state.Error != "" || op.Action == "status" {
 		return state
 	}

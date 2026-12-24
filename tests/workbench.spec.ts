@@ -1,0 +1,117 @@
+import { test, expect } from "@playwright/test";
+
+test("server layout, project checks and deployment review", async ({
+  page,
+}) => {
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  const report = {
+    platform: "linux",
+    os: "Ubuntu",
+    arch: "amd64",
+    cores: 4,
+    load: 0.5,
+    memory: 8 * 2 ** 30,
+    available: 4 * 2 ** 30,
+    free: 12 * 2 ** 30,
+    root: "/srv/projects",
+    rootOK: true,
+    checked: Date.now(),
+    tools: {
+      "OpenSpec CLI": true,
+      "Workbench CLI": true,
+      "Node.js": true,
+      Bubblewrap: true,
+    },
+  };
+  const project = { state: "missing", changes: [], harness: false };
+  const service: Record<string, unknown> = {
+    "auth/me": { user: { id: 1, owner: true, name: "owner" } },
+    health: { version: "0.5.0-preview", build: "test" },
+    agents: [{ id: "codex", name: "OpenAI Codex", available: true }],
+    workspaces: [{ id: 1, path: "/srv/projects/example", agent: "codex" }],
+    "settings/git": [],
+    "settings/deepseek": { saved: false, enabled: false },
+    resources: report,
+    clone: { enabled: true, job: {} },
+    tasks: { items: [], active: [], next: 0 },
+    chats: [],
+    codex: { account: { type: "chatgpt" }, models: [] },
+    "workspaces/1/openspec": { project, branch: "main", head: "test" },
+  };
+  await page.route("**/api/v1/**", (r) => {
+    const key = new URL(r.request().url()).pathname.slice(8);
+    if (key === "workspaces/1/openspec" && r.request().method() === "POST") {
+      expect(r.request().postDataJSON()).toEqual({
+        action: "init",
+        confirm: true,
+        branch: "main",
+        head: "test",
+      });
+      project.state = "ready";
+    }
+    return r.fulfill({ json: service[key] || {} });
+  });
+  await page.setViewportSize({ width: 1440, height: 951 });
+  await page.goto("/#workspaces");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByText("Servers")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Agent chat" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "OpenSpec", exact: true }),
+  ).toBeVisible();
+  const chat = await page.locator(".chat").boundingBox(),
+    panel = await page.locator(".workspace-list").boundingBox();
+  expect(chat!.width).toBeGreaterThan(panel!.width);
+  expect(panel!.y).toBe(chat!.y);
+  expect(panel!.x).toBeGreaterThan(chat!.x + chat!.width);
+  await page.screenshot({ path: test.info().outputPath("workspace.png") });
+  await page.getByRole("link", { name: "Resources", exact: true }).click();
+  await expect(page.getByText("OpenSpec Workbench detected")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("resources.png") });
+  report.available = 1;
+  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(
+    page.getByText("Insufficient resources or missing readings"),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Workspace", exact: true }).click();
+  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+  await page.getByRole("link", { name: "OpenSpec", exact: true }).click();
+  await expect(
+    page.getByText("OpenSpec has not been initialized"),
+  ).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Initialize OpenSpec" }).click();
+  await expect(page.getByText("Project structure detected")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("repository.png") });
+  project.state = "invalid";
+  await page.getByRole("button", { name: "Refresh project" }).click();
+  await expect(page.getByText("Configuration check failed")).toBeVisible();
+  await page.getByRole("link", { name: "Add server" }).click();
+  await page.getByLabel("Server name").fill("Staging");
+  await page.getByLabel("VM address").fill("qa.example.test");
+  await page.getByLabel("SSH username").fill("deploy");
+  await page.getByLabel("Authentication").selectOption("password");
+  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(page.getByText("Preflight")).toBeVisible();
+  await expect(
+    page.getByText(/PreferredAuthentications=password/),
+  ).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("deploy.png") });
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Use dark theme" }).click();
+  await expect(page.getByText("Workspace storage")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("settings.png") });
+  await page.getByRole("link", { name: "Help" }).click();
+  await expect(page.getByRole("link", { name: "AG-SRV-002" })).toHaveAttribute(
+    "href",
+    /github.com/,
+  );
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(nav.getByText("Servers")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    360,
+  );
+});

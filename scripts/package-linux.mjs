@@ -32,6 +32,7 @@ try {
   mkdirSync(directory);
   const files = [
     "deploy/install-linux.sh",
+    "deploy/install-workbench.sh",
     "deploy/deepseek-worker.sh",
     "docs/linux.md",
     "SECURITY.md",
