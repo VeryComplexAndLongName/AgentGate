@@ -135,6 +135,14 @@ paths:
                       branch: { type: string }
                       error: { type: string }
                       notice: { type: string }
+                      tests:
+                        type: object
+                        required: [status, durationMs]
+                        properties:
+                          status: { enum: [passed, failed, inspection] }
+                          package: { type: string }
+                          durationMs: { type: integer, minimum: 0 }
+                          output: { type: string }
                       preview:
                         type: object
                         properties:

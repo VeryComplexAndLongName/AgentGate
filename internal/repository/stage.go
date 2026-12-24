@@ -76,8 +76,23 @@ func (s Stage) allows(path string) bool {
 	return false
 }
 
-// Fixed-size snapshots omit the host Git directory, ignored build trees and
-// every file outside OpenSpec and the operator's explicit selection.
+// goPackage identifies the single package selected for automatic tests.
+func (s Stage) goPackage() (string, error) {
+	var pkg string
+	for _, name := range s.Paths {
+		if s.Kind != "verify" || !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		dir := filepath.ToSlash(filepath.Dir(name))
+		if pkg != "" && pkg != dir {
+			return "", errors.New("Verify one Go package at a time.")
+		}
+		pkg = dir
+	}
+	return pkg, nil
+}
+
+// Include test inputs in the approval digest without sending them to the agent.
 func (s Stage) snapshot(dir string) (map[string]string, error) {
 	if !ValidName(s.Change) || s.Change == "archive" || len(s.Paths) > 12 {
 		return nil, badStage
@@ -139,6 +154,41 @@ func (s Stage) snapshot(dir string) (map[string]string, error) {
 		}
 		if err := read(name); err != nil {
 			return nil, err
+		}
+	}
+	pkg, err := s.goPackage()
+	if err != nil || pkg == "" {
+		return files, err
+	}
+	for _, name := range []string{"go.mod", "go.sum"} {
+		if _, err := root.Lstat(name); name == "go.sum" && os.IsNotExist(err) {
+			continue
+		}
+		if read(name) != nil {
+			return nil, errors.New("Verify requires a readable root Go module and ordinary module files.")
+		}
+	}
+	directory, err := root.Open(pkg)
+	if err != nil {
+		return nil, badStage
+	}
+	defer directory.Close()
+	entries, err := directory.ReadDir(maxStageFiles + 1)
+	if err != nil || len(entries) > maxStageFiles {
+		return nil, badStage
+	}
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasPrefix(entry.Name(), "_") || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		name := filepath.ToSlash(filepath.Join(pkg, entry.Name()))
+		if _, present := files[name]; !present && (!stageFile(name) || read(name) != nil) {
+			return nil, badStage
+		}
+	}
+	for _, name := range s.Paths {
+		if _, ok := files[name]; !ok {
+			return nil, errors.New("Verify requires existing project files.")
 		}
 	}
 	return files, nil
