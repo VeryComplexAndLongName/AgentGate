@@ -54,6 +54,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   const phone = await browser.newPage({
     viewport: { width: 360, height: 740 },
   });
+  await phone.clock.install();
   await phone.goto("/");
   await phone.getByLabel("Username").fill("owner");
   await phone.getByLabel("Password", { exact: true }).fill("testing-ui-owner");
@@ -83,6 +84,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await modal.locator("select").selectOption("claude");
   await modal.getByRole("button", { name: "Add workspace" }).click();
   await expect(page.getByText("Claude Code", { exact: true })).toBeVisible();
+  await phone.clock.fastForward(30000);
   await expect(phone.getByText("Claude Code", { exact: true })).toBeVisible({
     timeout: 12000,
   });
@@ -343,6 +345,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("button", { name: /^Forget / }).click();
   await modal.getByRole("button", { name: "Forget" }).click();
   await expect(page.getByText("No workspaces yet")).toBeVisible();
+  await phone.clock.fastForward(30000);
   await expect(phone.getByText("No workspaces yet")).toBeVisible({
     timeout: 12000,
   });
