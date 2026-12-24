@@ -22,3 +22,12 @@ The published tree SHALL provide dated articles and their channel-specific compa
 
 - **WHEN** a dated article and its companions are reviewed
 - **THEN** they are available to the homepage through the checked mirror.
+
+### Requirement: The first walkthrough has a DEV edition
+
+The publication tree SHALL include a dated DEV companion for the laptop-to-phone article.
+
+#### Scenario: The editor imports the article
+
+- **WHEN** the homepage reads the DEV edition
+- **THEN** the companion names the original canonical URL and uses publicly accessible illustrations.
