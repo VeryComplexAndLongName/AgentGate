@@ -1,0 +1,112 @@
+# AgentGate feature guide
+
+AgentGate keeps development work running on your server when your computer is off. Start with [use cases and installation](../README.md). For planned screens, see [Design prototype](#design-prototype).
+
+- [Remote development on a private VM](#remote-development-on-a-private-vm)
+- [Owner and viewer access](#owner-and-viewer-access)
+- [Workspaces and coding agents](#workspaces-and-coding-agents)
+- [Chat, approvals and recovery](#chat-approvals-and-recovery)
+- [Develop from an OpenSpec change](#develop-from-an-openspec-change)
+- [Git, review and CI](#git-review-and-ci)
+- [Operations and reference](#operations-and-reference)
+
+## Remote development on a private VM
+
+Use a dedicated VM where your provider permits the service. Check the rules for the person using the account, the account itself and the server. With authorized access, you can work from a browser on a laptop without a VPN. The SSH tunnel carries the AgentGate UI and API traffic. The VM runs the tools and holds the project.
+
+```text
+Your laptop                       Private development VM
+Browser                           AgentGate Server
+127.0.0.1:8787  -- SSH tunnel --> 127.0.0.1:8787
+                                  |
+                                  +-- SQLite / chats and catalog
+                                  |
+                                  +-- Coding worker / project checkout
+                                  |     +-- Codex -------> OpenAI
+                                  |     +-- DeepSeek ----> DeepSeek API
+                                  |
+                                  +-- Git worker -------> GitHub
+                                  |                    -> GitLab.com
+                                  |                    -> Gitea
+                                  |
+                                  +-- Same checkout, separate tools
+                                        OpenSpec CLI / OpenSpec Workbench
+```
+
+1. Follow the [Linux installation](linux.md#installation) for the web service and separate worker identities. Keep the listener private, verify the SSH host key and forward the same loopback port on each device.
+2. Enroll the owner, configure the coding agent and register a trusted checkout. Start with a disposable project and check the results before granting write access.
+3. Wait until the conversation shows that the server accepted the turn. You can then turn off your computer. Reconnect through SSH and sign in to the same server to resume. For a Gitea host reachable only from the laptop, see the [optional relay](git.md#optional-lan-relay). That laptop must stay online during relayed transfers.
+
+### Provider restrictions and risk
+
+**Use remote access at your own risk and only where permitted.** A VM in a supported country does not establish that the operator is eligible. OpenAI's terms prohibit circumventing service restrictions and impose trade controls. Using a VM to bypass a regional restriction may violate those terms. Accessing or offering access from an unsupported location can lead to blocking or suspension. Accepting the risk does not grant permission. Check the applicable terms for each provider before connecting. [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) | [Supported countries and territories](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)
+
+The worker sees the checkout, its environment and the instructions supplied by AgentGate. Model requests normally leave from the VM. The provider can still receive account, device, network and usage information, including during sign-in on another device. Prompts and project content may also reveal how the work is being done. AgentGate offers no guarantee that a provider or agent cannot identify remote operation. [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) | [AgentGate security](../SECURITY.md)
+
+## Owner and viewer access
+
+Use the private setup code once to enroll the sole owner. Choose a unique password of at least 12 characters. Sessions expire after seven days. Use the header to change your password, sign out or switch between light and dark themes. Changing your password revokes previous sessions.
+
+In **Users**, the owner can add a viewer, reset a viewer password, disable or restore access and remove the viewer. A viewer can see workspace paths and agent availability. Only the owner can change registrations, configure credentials, run agents, use Git and read chats. Disabling a viewer or resetting their password revokes their sessions. [Access requirements](../openspec/specs/operator-access/spec.md)
+
+## Workspaces and coding agents
+
+- **Add workspace** registers an existing absolute directory with a preferred agent. A directory can be registered once. For coding, use a Codex workspace inside the configured project root. Both chat providers can use that checkout.
+- **Clone repository** creates a fresh directory under the root and registers it for Codex. Use a clean URL or a provider and repository path. See [private repositories, one-time tokens and clone limits](git.md#direct-connections).
+- **Forget** removes the registration and its AgentGate chats. Project files and separate CLI history remain. Back up any conversation you need before removing the registration.
+
+| Agent | Setup | What the status means |
+| --- | --- | --- |
+| Codex | In **Agents**, choose **Sign in with ChatGPT**. Complete the device flow on the official page. You can also sign in from the composer and keep your draft. | Available models and effort levels depend on your account. AgentGate requires ChatGPT sign-in for Codex. Disconnect ChatGPT in **Agents** to sign out on the server. |
+| DeepSeek | Install the [ACP worker](linux.md#deepseek-coding-worker) and add a key under **Settings / Credentials**. Choose DeepSeek in a new chat. | A saved key indicates local configuration. The provider can still reject it when you send a message. Replace it in Settings if needed. Usage is billed separately. |
+| Claude Code | Check **Agents** for CLI discovery or select it as a workspace preference. | The current release supports discovery and registration only. |
+
+For a missing or unreadable DeepSeek key, check the worker and the server encryption key. The owner can replace, delete or explicitly copy a saved DeepSeek key with password confirmation. See [credential handling](../SECURITY.md). Keep credentials out of prompts and project files.
+
+## Chat, approvals and recovery
+
+1. Open **Chat** beside a workspace or choose **New chat**. Select the workspace, coding agent, available model and reasoning effort. An existing conversation stays with its original workspace and provider. Start a new conversation to switch.
+2. Press Enter to send or Shift+Enter for a new line. The server runs one turn at a time. Follow response previews, commands, results, plans, file changes and diffs as the agent reports them. Open an activity row to inspect its details. Codex uses App Server and DeepSeek uses ACP.
+3. Review each request before choosing **Allow once** or **Decline**. Reply to non-secret questions in the conversation. A pending decision can wait for your return. Git transfers have a separate approval and timeout.
+4. Use **Stop task** to interrupt. Check the checkout and remote before retrying. Completed edits and submitted transfers may survive interruption. Restarting the server marks unfinished work interrupted and preserves the conversation without replaying the prompt.
+
+The transcript renders Markdown, including headings, lists, links, tables and code. Use **Copy message** for the source or a code block's own copy button for just that block. Supported languages have syntax highlighting. Wide tables and code scroll inside the message. The layout adapts to browser width. If copying fails, check clipboard permission. [Chat behavior](../openspec/specs/remote-codex/spec.md) | [DeepSeek behavior](../openspec/specs/deepseek-chat/spec.md)
+
+## Develop from an OpenSpec change
+
+OpenSpec and OpenSpec Workbench are separate tools for the repository. AgentGate can work on their files and run available project commands through the coding agent. Install the tools for the intended user and check the project's conventions first.
+
+1. Open the trusted checkout on the VM. For this repository, run `npm ci` and `npm run diagnose` from its root. Other projects may use different scripts.
+2. Create and review a proposal, design, delta specifications and tasks. Use `npx openspec validate <change-name> --strict` to validate the change. To inspect it in OpenSpec Workbench, run `npm run workbench` separately. Use the printed local URL. For remote viewing, keep the service on loopback and use a separate authorized SSH forward for its port.
+3. In AgentGate, open the same workspace and ask the agent to read the approved change, implement the tasks and run the project's checks. Review the diff before committing. Coordinate writers so that the agent and a Workbench run never edit the same checkout simultaneously.
+4. Follow the project's review, specification sync and archive process. For this project, see the [OpenSpec runbook](../openspec/README.md). The optional assisted harness has its own CLI authentication, budget and human review gate.
+
+## Git, review and CI
+
+| Goal | Where to start |
+| --- | --- |
+| Set a Gitea address or save a GitHub, GitLab.com or Gitea account | [Settings / Credentials](git.md#direct-connections). Match the exact origin. Use a scoped token and review **Use automatically**. |
+| Test a saved account without making a write | [Connection checks](git.md#check-saved-access). Inspect authentication, Git read and write discovery, and repository API permissions separately. |
+| Commit or synchronize | [Git](git.md#commit-pull-and-push) beside a workspace or in the chat header. Inspect diffs, select whole files, enter author and message, create or switch branches and choose a remote. |
+| Ask the agent to pull or push | [Managed transfers](git.md#git-from-chat). Enable automatic use for the matching account. Review each remote, branch and revision. |
+| Create, edit or close a PR, review changes, inspect CI, rerun jobs, manage branches or merge | [Repository tools and permissions](git.md#pull-requests-and-ci-from-chat). Use the existing remote name. Sensitive operations require a fresh decision. |
+| Work with GitLab.com | [Merge requests, approvals, pipelines and jobs](git.md#gitlabcom). Use the project-local MR number and the pipeline and job IDs. |
+
+For example, ask "Inspect the open pull requests on origin and summarize the latest CI failures. Do not write anything." After review, ask for a merge only when the exact head has passing checks, required reviews and provider approval. If the provider accepted a request but the final result is uncertain, inspect the PR or MR before retrying. [Merge verification](../openspec/specs/workspace-git/spec.md#requirement-accurate-merge-receipts)
+
+## Operations and reference
+
+- [Installation, backup, rollback and service limits](linux.md) and [security boundaries](../SECURITY.md).
+- [Architecture](architecture.md) and [REST API](../api/openapi.yaml), including health, account management, folders, settings, clone jobs, chat events, decisions and interruption.
+- [Workspace catalog](../openspec/specs/workspace-catalog/spec.md), [private host](../openspec/specs/private-host/spec.md), [repository cloning](../openspec/specs/repository-clone/spec.md) and [Git credentials](../openspec/specs/git-credentials/spec.md) define the supported behavior.
+- [Project checks](../CONTRIBUTING.md), [CI runner setup](ci.md) and [publication from Gitea](publication.md).
+
+## Design prototype
+
+The interactive design prototype explores a multi-server interface. Its controls simulate local state. The shipped application connects to one server per instance.
+
+- **Servers** explores a collapsible server list, per-server status, renaming, SSH connection changes and a deployment wizard with preflight, installation or upgrade, progress and rollback.
+- **Resources** explores CPU, memory, disk and root checks, workload profiles, package estimates by version, alerts and OpenSpec Workbench installation. Estimates allow for shared dependencies, temporary files and reserve space. Real workloads may need more.
+- **Workspace** explores workspace and task panels, individual and bulk stops, Git actions and an OpenSpec panel for missing, misconfigured or ready repositories.
+- **Settings** explores per-server root migration, agent installation and removal, token testing and chat disabled states. In **Agents**, open the agent settings, enter a sample token, choose **Test token** and then **Save token** after a successful check. The field clears and only the simulated status remains. Missing or rejected tokens disable chat for that agent and link to its settings. See [actual provider setup](#workspaces-and-coding-agents) for the released authentication paths.
+- **Help** explores linked message identifiers and troubleshooting details. The prototype does not provision servers, install packages, verify real credentials or perform remote writes.
