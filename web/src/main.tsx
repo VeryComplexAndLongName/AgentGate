@@ -9,6 +9,10 @@ import {
   FolderPlus,
   LogOut,
   KeyRound,
+  ListChecks,
+  UsersRound,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings as Gear,
   MessageSquare,
   Moon,
@@ -35,8 +39,15 @@ import { AgentAccount, Chat } from "./chat";
 import "./remote.css";
 import { CloneRepository } from "./clone";
 import { useVisibleRefresh } from "./useVisibleRefresh";
+import { Tasks } from "./tasks";
+import "./tasks.css";
 type Agent = { id: string; name: string; available: boolean };
-type Health = { platform: string; arch: string };
+type Health = {
+  platform: string;
+  arch: string;
+  version: string;
+  build: string;
+};
 type Catalog = { agents: Agent[]; workspaces: Workspace[]; health: Health };
 type Action = { kind: "add" } | { kind: "forget"; workspace: Workspace };
 
@@ -212,6 +223,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
   const [error, setError] = useState("");
   const [action, setAction] = useState<Action>();
   const [route, setRoute] = useState(location.hash);
+  const [collapsed, setCollapsed] = useState(false);
   const [page, id] = route.slice(1).split("/");
   const agentsView = page === "agents";
   const chatView = user.owner && page === "chat";
@@ -259,43 +271,21 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
   const theme = dark ? "Use light theme" : "Use dark theme";
   const count = data?.agents.filter((a) => a.available).length;
   return (
-    <>
+    <div className={collapsed ? "shell collapsed" : "shell"}>
       <header>
         <div className="page bar">
           <a className="brand" href="#workspaces">
             <img src="/mark.svg" alt="" width="30" height="30" />
             AgentGate Workbench
           </a>
-          <nav aria-label="Main">
-            {(owner
-              ? ["Workspaces", "Chat", "Agents", "Users"]
-              : ["Workspaces", "Agents"]
-            ).map((name) => (
-              <a
-                key={name}
-                aria-current={
-                  (page || "workspaces") === name.toLowerCase()
-                    ? "page"
-                    : undefined
-                }
-                href={"#" + name.toLowerCase()}
-              >
-                {name}
-              </a>
-            ))}
-            {owner && (
-              <a
-                href="#settings"
-                title="Settings"
-                aria-label="Settings"
-                className="settings-link"
-                aria-current={page === "settings" ? "page" : undefined}
-              >
-                <Gear />
-                <span>Settings</span>
-              </a>
-            )}
-          </nav>
+          {data?.health.version && (
+            <span
+              className="server-build"
+              title={`Server version ${data.health.version}, build ${data.health.build}`}
+            >
+              v{data.health.version} / build {data.health.build}
+            </span>
+          )}
           <div className="tools">
             <button
               className="icon"
@@ -328,8 +318,47 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
           </div>
         </div>
       </header>
+      <nav aria-label="Main">
+        <button
+          className="icon collapse"
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+          title={collapsed ? "Expand menu" : "Collapse menu"}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+        </button>
+        {[
+          { name: "Workspaces", icon: Folder, visible: true },
+          { name: "Chat", icon: MessageSquare, visible: owner },
+          { name: "Tasks", icon: ListChecks, visible: owner },
+          { name: "Agents", icon: Terminal, visible: true },
+          { name: "Users", icon: UsersRound, visible: owner },
+          { name: "Settings", icon: Gear, visible: owner },
+        ]
+          .filter((item) => item.visible)
+          .map(({ name, icon: Icon }) => (
+            <a
+              key={name}
+              title={name}
+              aria-label={name}
+              aria-current={
+                (page || "workspaces") === name.toLowerCase()
+                  ? "page"
+                  : undefined
+              }
+              href={"#" + name.toLowerCase()}
+            >
+              <Icon />
+              <span>{name}</span>
+            </a>
+          ))}
+      </nav>
       {page === "settings" && owner ? (
         <Settings />
+      ) : page === "tasks" && owner ? (
+        <Tasks />
       ) : page === "password" ? (
         <main className="page content">
           <Credentials
@@ -345,6 +374,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
         <Users />
       ) : chatView && data ? (
         <Chat
+          userID={user.id}
           route={id || ""}
           workspaces={data.workspaces.filter((w) => w.agent === "codex")}
         />
@@ -526,7 +556,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
           refresh={refresh}
         />
       )}
-    </>
+    </div>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

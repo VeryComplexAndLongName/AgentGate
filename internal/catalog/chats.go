@@ -19,10 +19,12 @@ import (
 )
 
 type Config struct {
+	admission                              func(string, string) string
 	Git                                    repository.Config
 	Data, Root, Socket, DeepSocket, GitKey string
 }
 type active struct {
+	taskID      int64
 	id          int64
 	cancel      context.CancelFunc
 	decisions   chan chatagent.Decision
@@ -32,6 +34,9 @@ type active struct {
 	preview     strings.Builder
 }
 type chats struct {
+	auth        *access
+	queue       []queuedTurn
+	retry       *time.Timer
 	accounts    *gitAccounts
 	gitBusy     bool
 	clone       cloneStatus
@@ -100,7 +105,7 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	login := s.login
-	busy := s.run != nil
+	busy := s.run != nil || len(s.queue) > 0
 	s.mu.Unlock()
 	if login != nil {
 		if r.URL.Path == "/api/v1/codex/logout" {
@@ -230,16 +235,26 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 	defer s.accountMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.gitBusy || s.clone.State == "running" || s.run != nil || s.login != nil {
-		fail(w, 409, "A task, clone or sign-in is already active.")
+	if s.login != nil || len(s.queue) >= 32 {
+		fail(w, 409, "Finish sign-in or wait for a queue slot.")
+		return
+	}
+	owner, err := s.auth.current(r)
+	if err != nil {
+		fail(w, 401, "Sign in to continue.")
 		return
 	}
 	var id int64
-	var remote, folder, key string
+	var remote, folder string
 	if r.PathValue("id") != "" {
 		var deep bool
-		if s.db.QueryRow("SELECT id,workspace,remote,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) FROM chats WHERE id=?", r.PathValue("id")).Scan(&id, &in.Workspace, &remote, &deep) != nil {
+		var status string
+		if s.db.QueryRow("SELECT id,workspace,remote,status,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) FROM chats WHERE id=?", r.PathValue("id")).Scan(&id, &in.Workspace, &remote, &status, &deep) != nil {
 			fail(w, 404, "Conversation not found.")
+			return
+		}
+		if status == "running" || status == "queued" {
+			fail(w, 409, "This conversation already has an active turn.")
 			return
 		}
 		expected := "codex"
@@ -254,13 +269,13 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 	}
 	switch in.Provider {
 	case "", "codex":
+		in.Provider = "codex"
 	case "deepseek":
 		if s.cfg.DeepSocket == "" || !deepseek.Valid(in.Model, in.Effort) {
 			fail(w, 400, "Check the DeepSeek worker, model and reasoning effort.")
 			return
 		}
-		var e error
-		key, _, e = s.accounts.deepKey()
+		key, _, e := s.accounts.deepKey()
 		if e != nil || key == "" {
 			fail(w, 409, deepKeyError)
 			return
@@ -280,13 +295,19 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == 0 {
-		err = tx.QueryRow("INSERT INTO chats(workspace,title,status,model,effort,updated) VALUES(?,?,'running',?,?,unixepoch()) RETURNING id", in.Workspace, cut(in.Message, 80), in.Model, in.Effort).Scan(&id)
-		if err == nil && key != "" {
+		err = tx.QueryRow("INSERT INTO chats(workspace,title,status,model,effort,updated) VALUES(?,?,'queued',?,?,unixepoch()) RETURNING id", in.Workspace, cut(in.Message, 80), in.Model, in.Effort).Scan(&id)
+		if err == nil && in.Provider == "deepseek" {
 			_, err = tx.Exec("INSERT INTO deepseek_chats(chat) VALUES(?)", id)
 		}
 	} else {
-		_, err = tx.Exec("UPDATE chats SET status='running',model=?,effort=?,updated=unixepoch() WHERE id=?", in.Model, in.Effort, id)
+		_, err = tx.Exec("UPDATE chats SET status='queued',model=?,effort=?,updated=unixepoch() WHERE id=?", in.Model, in.Effort, id)
 	}
+	if err != nil {
+		dbError(w)
+		return
+	}
+	turn := queuedTurn{chat: id, folder: folder, provider: in.Provider, remote: remote, message: in.Message, model: in.Model, effort: in.Effort}
+	turn.task, err = insertTask(tx, owner.ID, task{Chat: id, Workspace: in.Workspace, Project: filepath.Base(folder), Kind: in.Provider, Action: "turn", Model: in.Model, Effort: in.Effort, Status: "queued"})
 	if err != nil {
 		dbError(w)
 		return
@@ -295,10 +316,21 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		dbError(w)
 		return
 	}
+	s.queue = append(s.queue, turn)
+	s.dispatch()
+	var status string
+	if err := s.db.QueryRow("SELECT status FROM tasks WHERE id=?", turn.task).Scan(&status); err != nil {
+		dbError(w)
+		return
+	}
+	respond(w, 202, codex.Object{"id": id, "task": turn.task, "status": status})
+}
+func (s *chats) launch(turn queuedTurn, key string) {
+	id, folder := turn.chat, turn.folder
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &active{id: id, cancel: cancel, decisions: make(chan chatagent.Decision, 1)}
+	run := &active{id: id, taskID: turn.task, cancel: cancel, decisions: make(chan chatagent.Decision, 1)}
 	s.run = run
-	req := chatagent.Request{Remote: remote, Folder: folder, Prompt: in.Message, Model: in.Model, Effort: in.Effort,
+	req := chatagent.Request{Remote: turn.remote, Folder: folder, Prompt: turn.message, Model: turn.model, Effort: turn.effort,
 		SaveThread: func(remote string) error {
 			_, err := s.db.Exec("UPDATE chats SET remote=? WHERE id=?", remote, id)
 			return err
@@ -325,7 +357,6 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	go s.execute(ctx, run, req, key)
-	respond(w, 202, codex.Object{"id": id})
 }
 func (s *chats) execute(ctx context.Context, run *active, req chatagent.Request, key string) {
 	defer run.cancel()
@@ -354,8 +385,9 @@ func (s *chats) execute(ctx context.Context, run *active, req chatagent.Request,
 		status = "failed"
 		_ = req.Event("error", err.Error())
 	}
-	_, _ = s.db.Exec("UPDATE chats SET status=?,updated=unixepoch() WHERE id=?", status, run.id)
+	s.setTurnStatus(run.taskID, run.id, status, "")
 	s.run = nil
+	s.dispatch()
 }
 
 type event struct {
@@ -410,7 +442,19 @@ func (s *chats) readFeed(id, after int64) (codex.Object, error) {
 		}
 		events = append(events, e)
 	}
-	return codex.Object{"events": events, "pending": pending, "status": status, "more": len(events) == 100, "preview": preview}, rows.Err()
+	feed := codex.Object{"events": events, "pending": pending, "status": status, "more": len(events) == 100, "preview": preview}
+	if status == "queued" {
+		for _, turn := range s.queue {
+			if turn.chat == id {
+				feed["reason"] = s.waitReason(turn.task)
+				feed["task"] = turn.task
+				break
+			}
+		}
+	} else if s.run != nil && s.run.id == id {
+		feed["task"] = s.run.taskID
+	}
+	return feed, rows.Err()
 }
 func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -421,6 +465,10 @@ func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if stop && s.cancelQueued(id, 0) {
+		w.WriteHeader(204)
+		return
+	}
 	if s.run == nil || s.run.id != id {
 		fail(w, 409, "No active turn.")
 		return

@@ -7,6 +7,7 @@ AgentGate keeps development work running on your server when your computer is of
 - [Owner and viewer access](#owner-and-viewer-access)
 - [Workspaces and coding agents](#workspaces-and-coding-agents)
 - [Chat, approvals and recovery](#chat-approvals-and-recovery)
+- [Tasks and queue](#tasks-and-queue)
 - [Develop from an OpenSpec change](#develop-from-an-openspec-change)
 - [Git, review and CI](#git-review-and-ci)
 - [Operations and reference](#operations-and-reference)
@@ -56,7 +57,7 @@ The worker sees the checkout, its environment and the instructions supplied by A
 | Current response preview, unresolved approvals and current or last clone job | In the running service. A restart clears temporary state and marks unfinished turns interrupted. |
 | Unsent drafts, theme, open screen and scroll position | In the current browser. Send a message before switching devices if you need it in the shared history. |
 
-Visible pages refresh periodically. Allow a few seconds for another device's changes to appear. Each browser has its own login session. Signing out on one device leaves the others connected. Changing the password revokes all sessions for that account. The server runs one coding turn at a time. **Conversations** shows its status and history. The multi-server task dashboard belongs to the design prototype.
+Visible pages refresh periodically. Allow a few seconds for another device's changes to appear. Each browser has its own login session. Signing out on one device leaves the others connected. Changing the password revokes all sessions for that account. Drafts are stored in the browser tab session by user and conversation or new workspace. They survive a reload in that tab and are cleared on submission.
 
 ## Owner and viewer access
 
@@ -86,6 +87,18 @@ For a missing or unreadable DeepSeek key, check the worker and the server encryp
 4. Use **Stop task** to interrupt. Check the checkout and remote before retrying. Completed edits and submitted transfers may survive interruption. Restarting the server marks unfinished work interrupted and preserves the conversation without replaying the prompt.
 
 The transcript renders Markdown, including headings, lists, links, tables and code. Use **Copy message** for the source or a code block's own copy button for just that block. Supported languages have syntax highlighting. Wide tables and code scroll inside the message. The layout adapts to browser width. If copying fails, check clipboard permission. [Chat behavior](../openspec/specs/remote-codex/spec.md) | [DeepSeek behavior](../openspec/specs/deepseek-chat/spec.md)
+
+## Tasks and queue
+
+The owner can open **Tasks** from the collapsible menu. Each accepted coding turn has a separate ID, even in a continuing conversation. The history starts at upgrade. Earlier conversations remain in **Chat**. Tasks also records repository clones and direct Git changes. Read-only status checks and previews are excluded. Agent Git activity appears inside its parent conversation.
+
+Filter by status and browse 25 launches per page. The list shows the project, operator, operation, model and effort or Git branch where available, submission or start time, finish time and duration. Times use the browser's local time zone. Open a conversation to see the result. The task list omits prompts, credentials and command output. Forgetting a workspace removes its linked tasks and chats.
+
+The server runs one coding turn at a time. Start an independent conversation to submit another task. Up to 32 turns can wait in submission order. A turn waits while the worker is busy, a clone or Git change is active, or Linux capacity is insufficient. A second message to an already active conversation is refused. The queue checks the project and the DeepSeek key again before dispatch.
+
+On Linux, admission requires at least 512 MiB of free space on the checkout volume, available RAM of 2560 MiB for Codex or 2048 MiB for DeepSeek, and a one-minute load average below the CPU count. These estimates include a memory reserve. Builds may need more. Local non-Linux development uses serial execution without these Linux metrics. The service retries blocked turns every five seconds.
+
+Cancel a queued turn or request interruption of an active one. **Stop all** targets the displayed set of coding task IDs across all pages. A clone or direct Git operation runs to its own completion or timeout. After a restart, queued and running tasks are recorded as interrupted. Review the checkout before resubmitting. [Task requirements](../openspec/specs/task-history/spec.md)
 
 ## Develop from an OpenSpec change
 
