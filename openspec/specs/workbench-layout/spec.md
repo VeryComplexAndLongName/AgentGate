@@ -77,3 +77,10 @@ New clones SHALL receive an initial repository-local identity.
 #### Scenario: Existing author
 - **WHEN** a checkout already has local author details
 - **THEN** the service preserves them
+
+### Requirement: Read-only stage reports
+The repository page SHALL display a report without edits and leave the next stage available.
+
+#### Scenario: Reopening a review
+- **WHEN** a saved review contains no file changes
+- **THEN** the operator sees the report and can prepare another stage

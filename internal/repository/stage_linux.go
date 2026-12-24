@@ -237,6 +237,9 @@ func RunStage(ctx context.Context, op Operation, state Result, agent PlanAgent) 
 			}
 		}
 	}
+	if s.Edits == nil {
+		s.Edits = []Edit{}
+	}
 	state.Preview = &Preview{Stage: s.Kind, Change: s.Change, Edits: s.Edits}
 	return state
 }

@@ -14,7 +14,8 @@ export type StageResult = {
     stage: string;
     change: string;
     applied: boolean;
-    edits: { path: string; before: string | null; after: string | null }[];
+    edits:
+      { path: string; before: string | null; after: string | null }[] | null;
   };
 };
 
@@ -69,6 +70,7 @@ export function Stages({
   const withFiles = stage === "apply" || stage === "verify";
   const provider = agents.includes(agent) ? agent : agents[0];
   const preview = result?.preview;
+  const edits = preview?.edits ?? [];
   const running = !!id && !result;
   const sameRevision = result?.branch === branch && result?.head === head;
   useEffect(() => {
@@ -126,13 +128,20 @@ export function Stages({
     }
   }
   async function apply() {
-    if (!preview || !result || !sameRevision || preview.applied) return;
+    if (
+      !preview ||
+      !result ||
+      !sameRevision ||
+      preview.applied ||
+      !edits.length
+    )
+      return;
     if (
       !confirm(
         "Apply these reviewed files to " +
           branch +
           "?\n" +
-          preview.edits.map((e) => e.path).join("\n"),
+          edits.map((e) => e.path).join("\n"),
       )
     )
       return;
@@ -187,7 +196,7 @@ export function Stages({
           </p>
           {result.error && <p role="alert">{result.error}</p>}
           {result.notice && <pre>{result.notice}</pre>}
-          {preview?.edits.map((e) => (
+          {edits.map((e) => (
             <details key={e.path} open>
               <summary>{e.path}</summary>
               <div className="stage-comparison">
@@ -202,7 +211,8 @@ export function Stages({
               </div>
             </details>
           ))}
-          {!!preview?.edits.length &&
+          {!!edits.length &&
+            preview &&
             (preview.applied ? (
               <p>Applied to the working tree.</p>
             ) : (
