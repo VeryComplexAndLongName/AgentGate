@@ -179,6 +179,29 @@ test("server layout, project checks and deployment review", async ({
   await expect(
     page.getByRole("button", { name: "Apply reviewed changes" }),
   ).toHaveCount(0);
+  service["workspaces/1/openspec/stages/13"] = {
+    status: "failed",
+    result: {
+      task: 13,
+      branch: "main",
+      head: "test",
+      error: "Project tests failed.",
+      tests: {
+        status: "failed",
+        package: "internal/repository",
+        durationMs: 1250,
+        output: "--- FAIL: TestBoundaries",
+      },
+    },
+  };
+  await page.reload();
+  await expect(
+    page.getByText("Go tests failed / internal/repository / 1.3 s"),
+  ).toBeVisible();
+  await expect(page.getByText("--- FAIL: TestBoundaries")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Apply reviewed changes" }),
+  ).toHaveCount(0);
   project.state = "invalid";
   await page.getByRole("button", { name: "Refresh project" }).click();
   await expect(page.getByText("Configuration check failed")).toBeVisible();
