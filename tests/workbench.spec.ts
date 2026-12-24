@@ -130,6 +130,10 @@ test("server layout, project checks and deployment review", async ({
   expect(chat!.width).toBeGreaterThan(panel!.width);
   expect(panel!.y).toBe(chat!.y);
   expect(panel!.x).toBeGreaterThan(chat!.x + chat!.width);
+  const hero = page.locator(".workspace-page .hero");
+  await expect(hero.locator("dd")).toHaveText(["1", "0", "1/1"]);
+  expect((await hero.boundingBox())!.height).toBe(124);
+  await expect(hero.locator(".art")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("workspace.png") });
   await page.getByRole("link", { name: "Resources", exact: true }).click();
   await expect(page.getByText("OpenSpec Workbench detected")).toBeVisible();
