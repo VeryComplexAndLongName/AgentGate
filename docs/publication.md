@@ -1,5 +1,15 @@
 # Publishing checked results
 
+## Release history
+
+For a version bump, commit the matching server and OpenAPI versions first.
+From that clean checkout run `npm run release:note -- "Describe the user-visible change"`.
+Commit the resulting release-history.json in the same PR. The command records
+the current revision and its timestamp. Quality rejects a missing, duplicate
+or inconsistent version. A documentation-only publication needs no new entry.
+After the checked tree reaches GitHub, the homepage reads this history on its
+next scheduled sync. See [the editorial calendar](articles/README.md).
+
 Gitea owns branches, changes, review and CI. The GitHub repository is a publication target. Configure origin for Gitea and github for VeryComplexAndLongName/AgentGate. Never put tokens in either URL.
 
 After the Gitea PR passes, fetch the base again, integrate any new commits and rerun checks before merging. Wait for Quality on the exact Gitea main commit. Inspect the complete history to be published for secrets and private infrastructure details.
