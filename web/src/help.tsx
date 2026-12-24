@@ -47,7 +47,7 @@ const entries = [
     "Configuration check failed",
     "Workspace / OpenSpec",
     "During project inspection",
-    "Check the project path, the OpenSpec directories, permissions and the harness.",
+    "Check the project path, OpenSpec directories, Git author, permissions and harness. For a planning failure, check the selected agent in Settings.",
     "workflows.md#develop-from-an-openspec-change",
   ],
   [
