@@ -157,6 +157,8 @@ type Thread = {
 type Entry = { id: number; kind: string; body: string; created: number };
 type Prompt = { id: string; kind: string; detail: string };
 type Feed = {
+  task?: number;
+  reason?: string;
   preview?: string;
   events: Entry[];
   more: boolean;
@@ -385,9 +387,11 @@ function SignIn({
 }
 
 export function Chat({
+  userID,
   route,
   workspaces,
 }: {
+  userID: number;
   route: string;
   workspaces: Workspace[];
 }) {
@@ -499,7 +503,13 @@ export function Chat({
         <p>Looking up conversation...</p>
       ) : (
         <Conversation
-          key={route}
+          key={route + "/" + selected}
+          draftKey={
+            "agentgate:draft:" +
+            userID +
+            ":" +
+            (id ? "chat:" + id : "new:" + selected)
+          }
           thread={active}
           onStatus={setObserved}
           workspace={selected}
@@ -532,6 +542,7 @@ const deepModels: Model[] = [
   ),
 }));
 function Conversation({
+  draftKey,
   checking: codexChecking,
   connect,
   retryConnection,
@@ -542,6 +553,7 @@ function Conversation({
   models: codexModels,
   connectionError: codexError,
 }: {
+  draftKey: string;
   thread?: Thread;
   onStatus: (value: { id: number; status: string }) => void;
   workspace: number;
@@ -609,10 +621,27 @@ function Conversation({
   const [error, setError] = useState(""),
     [retry, setRetry] = useState(""),
     [busy, setBusy] = useState(false),
-    [draft, setDraft] = useState("");
+    [draft, setDraft] = useState(() => {
+      try {
+        return sessionStorage.getItem(draftKey) || "";
+      } catch {
+        return "";
+      }
+    });
+  function updateDraft(text: string) {
+    setDraft(text);
+    try {
+      if (text) sessionStorage.setItem(draftKey, text);
+      else sessionStorage.removeItem(draftKey);
+    } catch {
+      /* Storage is optional in private sessions. */
+    }
+  }
   const id = thread?.id,
-    running = status === "running",
+    running = status === "running" || status === "queued",
     cursor = useRef(0);
+  const [task, setTask] = useState<number>();
+  const [reason, setReason] = useState("");
   const [preview, setPreview] = useState("");
   const [reload, recheck] = useState(0);
   useEffect(() => {
@@ -634,6 +663,8 @@ function Conversation({
           !feed.more && feed.status === "running" ? feed.preview || "" : "",
         );
         setStatus(feed.status);
+        setTask(feed.task);
+        setReason(feed.reason || "");
         onStatus({ id: id!, status: feed.status });
         setPending(feed.pending);
         setRetry("");
@@ -653,13 +684,18 @@ function Conversation({
     setError("");
     setBusy(true);
     try {
-      const result = await send<{ id: number }>(
-        id ? "chats/" + id + "/" + action : "chats",
+      const result = await send<{ id: number; task?: number; status?: string }>(
+        action === "interrupt" && task
+          ? "tasks/" + task + "/stop"
+          : id
+            ? "chats/" + id + "/" + action
+            : "chats",
         body,
       );
       if (action === "messages") {
-        setDraft("");
-        setStatus("running");
+        updateDraft("");
+        setStatus(result.status || "running");
+        setTask(result.task);
         location.hash = "chat/" + result.id;
       }
       if (action === "decision") setPending(null);
@@ -740,6 +776,14 @@ function Conversation({
         <Transcript entries={entries} agent={agentName} preview={preview} />
       )}
       {(error || retry) && <p role="alert">{error || retry}</p>}
+      {status === "queued" && (
+        <p role="status">
+          {reason || "Waiting for a worker."}{" "}
+          <a className="link" href="#tasks">
+            View tasks
+          </a>
+        </p>
+      )}
       {pending && (
         <div className="approval" key={pending.id}>
           <strong>
@@ -796,7 +840,8 @@ function Conversation({
           aria-label="Message"
           aria-describedby="send-hint"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => updateDraft(e.target.value)}
+          disabled={deep && !selected}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -864,8 +909,10 @@ function Conversation({
             <button
               type="button"
               className="icon danger"
-              title="Stop task"
-              aria-label="Stop task"
+              title={status === "queued" ? "Cancel queued task" : "Stop task"}
+              aria-label={
+                status === "queued" ? "Cancel queued task" : "Stop task"
+              }
               disabled={busy}
               onClick={() => act("interrupt")}
             >

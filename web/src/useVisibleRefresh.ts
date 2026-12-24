@@ -1,7 +1,11 @@
 import { useEffect, useRef } from "react";
 
 // Keep the next read behind the previous one, even on a slow mobile link.
-export function useVisibleRefresh(read: () => Promise<void>, delay = 4000) {
+export function useVisibleRefresh(
+  read: () => Promise<void>,
+  delay = 4000,
+  key = "",
+) {
   const latest = useRef(read);
   latest.current = read;
   useEffect(() => {
@@ -26,5 +30,5 @@ export function useVisibleRefresh(read: () => Promise<void>, delay = 4000) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [delay]);
+  }, [delay, key]);
 }

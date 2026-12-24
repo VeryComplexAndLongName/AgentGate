@@ -39,11 +39,8 @@
   color: var(--accent);
   margin-top: 14px;
 }
-#root:has(> .chat) {
-  display: grid;
+.shell:has(> .chat) {
   height: 100dvh;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
 }
 .chat {
   display: grid;

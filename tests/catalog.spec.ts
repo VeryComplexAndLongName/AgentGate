@@ -28,6 +28,14 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("button", { name: "Create owner account" }).click();
   expect((await setup).ok()).toBe(true);
   await expect(page.getByText("No workspaces yet")).toBeVisible();
+  await expect(page.locator(".server-build")).toContainText(
+    "v0.3.0-preview / build",
+  );
+  await page.getByRole("button", { name: "Collapse menu" }).click();
+  await page.getByRole("link", { name: "Tasks" }).click();
+  await expect(page.getByText("No tasks yet")).toBeVisible();
+  await page.getByRole("button", { name: "Expand menu" }).click();
+  await page.getByRole("link", { name: "Workspaces", exact: true }).click();
   const phone = await browser.newPage({
     viewport: { width: 360, height: 740 },
   });
@@ -471,6 +479,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await input.fill("Run");
   await input.press("Shift+Enter");
   await input.pressSequentially("tests");
+  await expect(input).toHaveValue("Run\ntests");
+  await page.getByRole("link", { name: "Tasks" }).click();
+  await page.goBack();
   await expect(input).toHaveValue("Run\ntests");
   await expect(page.getByRole("combobox", { name: "Model" })).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();

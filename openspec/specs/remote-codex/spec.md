@@ -78,3 +78,10 @@ The owner SHALL see a consistent transcript for Codex and DeepSeek including mes
 #### Scenario: Restored conversation
 - **WHEN** the owner opens a saved chat
 - **THEN** the client renders provider-independent activity details and Markdown in order without losing historical events
+
+### Requirement: Queued coding turns
+The composer SHALL indicate a queued turn and permit cancellation before dispatch.
+
+#### Scenario: Worker is occupied
+- **WHEN** another conversation is running
+- **THEN** an eligible independent turn waits for admission and remains visible across sessions

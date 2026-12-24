@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p web && vite build web",
+    "package:linux": "npm run build && node scripts/package-linux.mjs",
     "workbench": "openspec-ui-cli open workbench --cwd .",
     "diagnose": "openspec-ui-cli diagnose workspace --cwd .",
     "specs": "openspec validate --all --strict",

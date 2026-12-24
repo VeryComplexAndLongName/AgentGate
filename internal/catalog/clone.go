@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 )
@@ -37,7 +39,7 @@ func (s *chats) cloneRoutes(m *http.ServeMux) {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.gitBusy || s.clone.State == "running" || s.run != nil {
+		if s.gitBusy || s.clone.State == "running" || s.run != nil || len(s.queue) > 0 {
 			fail(w, 409, "Wait for the current clone or coding task to finish.")
 			return
 		}
@@ -51,8 +53,18 @@ func (s *chats) cloneRoutes(m *http.ServeMux) {
 			fail(w, 409, "Folder already exists or is inaccessible. Choose another name.")
 			return
 		}
+		owner, err := s.auth.current(r)
+		if err != nil {
+			fail(w, 401, "Sign in to continue.")
+			return
+		}
+		id, err := insertTask(s.db, owner.ID, task{Project: in.Folder, Kind: "git", Action: "clone", Status: "running"})
+		if err != nil {
+			dbError(w)
+			return
+		}
 		s.clone = cloneStatus{State: "running", Folder: in.Folder}
-		go s.finishClone(cfg, in, dest)
+		go s.finishClone(cfg, in, dest, id)
 		respond(w, 202, s.clone)
 	})
 }
@@ -62,10 +74,14 @@ func pathKey(path string) string {
 	}
 	return path
 }
-func (s *chats) finishClone(cfg repository.Config, in repository.Request, dest string) {
+func (s *chats) finishClone(cfg repository.Config, in repository.Request, dest string, id int64) {
 	err := cfg.Clone(in)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer func() {
+		_, _ = s.db.Exec("UPDATE tasks SET status=?,finished=? WHERE id=?", s.clone.State, time.Now().UnixMilli(), id)
+		s.dispatch()
+	}()
 	s.clone.State = "failed"
 	if err != nil {
 		s.clone.Error = err.Error()
@@ -88,14 +104,14 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	if s.gitBusy || s.clone.State == "running" || s.run != nil {
+	if s.gitBusy || s.clone.State == "running" || s.run != nil || len(s.queue) > 0 {
 		s.mu.Unlock()
 		fail(w, 409, "Wait for the current coding, clone or Git operation to finish.")
 		return
 	}
 	s.gitBusy = true
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); s.gitBusy = false; s.mu.Unlock() }()
+	defer func() { s.mu.Lock(); s.gitBusy = false; s.dispatch(); s.mu.Unlock() }()
 	if s.db.QueryRow("SELECT path FROM workspaces WHERE id=?", r.PathValue("id")).Scan(&op.Directory) != nil || !s.valid(op.Directory) {
 		fail(w, 404, "Choose a registered folder under the project root.")
 		return
@@ -109,7 +125,32 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 		}
 		op.Username, op.Token = transfer.Username, transfer.Token
 	}
+	var id int64
+	switch op.Action {
+	case "commit", "switch", "branch", "addRemote", "pull", "push":
+		owner, err := s.auth.current(r)
+		if err != nil {
+			fail(w, 401, "Sign in to continue.")
+			return
+		}
+		workspace, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		id, err = insertTask(s.db, owner.ID, task{Workspace: workspace, Project: filepath.Base(op.Directory), Kind: "git", Action: op.Action, Status: "running"})
+		if err != nil {
+			dbError(w)
+			return
+		}
+	}
 	result := cfg.Run(op)
+	if id != 0 {
+		status := "completed"
+		if result.Error != "" {
+			status = "failed"
+		}
+		if _, err := s.db.Exec("UPDATE tasks SET status=?,finished=?,branch=? WHERE id=?", status, time.Now().UnixMilli(), result.Branch, id); err != nil {
+			dbError(w)
+			return
+		}
+	}
 	if result.Error != "" {
 		fail(w, 409, result.Error)
 		return
