@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { useVisibleRefresh } from "./useVisibleRefresh";
 import { LogIn, KeyRound, UserPlus, Trash2, Lock, Unlock } from "lucide-react";
 import { send, request, message, type User } from "./api";
 export function Credentials({
@@ -89,13 +90,20 @@ export function Users() {
   const [users, setUsers] = useState<User[]>([]),
     [reset, setReset] = useState<User>(),
     [error, setError] = useState("");
+  const userRead = useRef(0);
   async function refresh() {
-    setUsers(await request<User[]>("users"));
+    const read = ++userRead.current;
+    const list = await request<User[]>("users");
+    if (read !== userRead.current) return;
+    setUsers(list);
+    setReset((target) =>
+      list.some((u) => u.id === target?.id) ? target : undefined,
+    );
     setError("");
   }
-  useEffect(() => {
-    refresh().catch((e) => setError(message(e)));
-  }, []);
+  useVisibleRefresh(async () => {
+    await refresh().catch((e) => setError(message(e)));
+  });
   async function change(user: User, remove = false) {
     if (remove && !confirm("Remove viewer " + user.name + "?")) return;
     try {
@@ -114,8 +122,9 @@ export function Users() {
     <main className="page content">
       <h2>Users</h2>
       <p>
-        Viewers can see the workspace catalog and agent list. Only the owner can
-        use ChatGPT and read conversations.
+        The first account created with the setup code is the sole owner. Only
+        the owner can manage users, run tasks and read conversations. Viewers
+        can see the workspace catalog and agent list.
       </p>
       {error && <p role="alert">{error}</p>}
       <ul>

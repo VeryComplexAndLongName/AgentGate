@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 
 test("save, reopen and forget a directory on desktop and mobile", async ({
   page,
+  browser,
 }) => {
   test.setTimeout(120000);
   // Password hashing can take longer than a UI assertion on a busy runner.
@@ -27,6 +28,16 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("button", { name: "Create owner account" }).click();
   expect((await setup).ok()).toBe(true);
   await expect(page.getByText("No workspaces yet")).toBeVisible();
+  const phone = await browser.newPage({
+    viewport: { width: 360, height: 740 },
+  });
+  await phone.goto("/");
+  await phone.getByLabel("Username").fill("owner");
+  await phone.getByLabel("Password", { exact: true }).fill("testing-ui-owner");
+  await phone.getByRole("button", { name: "Sign in" }).click();
+  await expect(phone.getByText("No workspaces yet")).toBeVisible({
+    timeout: 15000,
+  });
   await page.getByRole("button", { name: "Clone repository" }).click();
   const clone = page.getByRole("dialog");
   await clone
@@ -49,6 +60,12 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await modal.locator("select").selectOption("claude");
   await modal.getByRole("button", { name: "Add workspace" }).click();
   await expect(page.getByText("Claude Code", { exact: true })).toBeVisible();
+  await expect(phone.getByText("Claude Code", { exact: true })).toBeVisible({
+    timeout: 12000,
+  });
+  await expect(
+    phone.getByRole("button", { name: "Use dark theme" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Use dark theme" }).click();
   await page.setViewportSize({ width: 360, height: 740 });
   await page.reload();
@@ -302,6 +319,10 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("button", { name: /^Forget / }).click();
   await modal.getByRole("button", { name: "Forget" }).click();
   await expect(page.getByText("No workspaces yet")).toBeVisible();
+  await expect(phone.getByText("No workspaces yet")).toBeVisible({
+    timeout: 12000,
+  });
+  await phone.getByRole("link", { name: "Users" }).click();
   await page.getByRole("link", { name: "Agents", exact: true }).click();
   await expect(page.getByText("OpenAI Codex")).toBeVisible();
   await expect(page.getByText("Claude Code", { exact: true })).toBeVisible();
@@ -312,8 +333,15 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   const created = passwordResponse("users");
   await page.getByRole("button", { name: "Add viewer" }).click();
   expect((await created).ok()).toBe(true);
+  await expect(
+    phone.getByRole("button", { name: "Disable reader" }),
+  ).toBeVisible({ timeout: 12000 });
   await page.getByRole("button", { name: "Disable reader" }).click();
   await expect(page.getByText("Disabled")).toBeVisible();
+  await expect(
+    phone.getByRole("button", { name: "Enable reader" }),
+  ).toBeVisible({ timeout: 12000 });
+  await phone.close();
   await page.getByRole("link", { name: "Workspaces", exact: true }).click();
   await page.getByRole("button", { name: "Add workspace" }).click();
   await modal.locator("input").fill(process.cwd() + "/web");

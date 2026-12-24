@@ -16,7 +16,7 @@ sudo -Hu agworker sh -c 'umask 0027 && cd /srv/agentgate/projects && git clone h
 ```
 
 3. Review the [units](../deploy/systemd) for local paths and resource limits. Add other sensitive host paths to InaccessiblePaths. Copy them to /etc/systemd/system. Run `systemctl daemon-reload` and `systemctl enable --now agentgate-git.socket agentgate-codex.socket agentgate.service`. Verify with `systemctl is-active agentgate agentgate-codex.socket` and `ss -ltn`. See [Git sources](git.md) for optional Gitea configuration. The socket owner should be agentgate, mode 0600. Worker instances start per connection. Never run a second server against the same SQLite file.
-4. Use a separate public key per laptop. Restrict its SSH account to local TCP forwarding, PermitOpen 127.0.0.1:8787, no agent forwarding, stream-local forwarding or interactive sessions. Verify the host key independently. Forward the same port on each laptop:
+4. Use a separate public key per device, including phones. Restrict its SSH account to local TCP forwarding, PermitOpen 127.0.0.1:8787, no agent forwarding, stream-local forwarding or interactive sessions. Verify the host key independently. Forward the same port on each device. For mobile clients see [Switch between devices](workflows.md#switch-between-devices).
 
 ```sh
 ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:8787:127.0.0.1:8787 user@server
