@@ -25,7 +25,13 @@ test("server layout, project checks and deployment review", async ({
       Bubblewrap: true,
     },
   };
-  const project = { state: "missing", changes: [], harness: false };
+  const project = {
+    state: "missing",
+    changes: [] as string[],
+    harness: false,
+    author: "Test <test@localhost>",
+    agents: ["codex", "deepseek"],
+  };
   const service: Record<string, unknown> = {
     "auth/me": { user: { id: 1, owner: true, name: "owner" } },
     health: { version: "0.5.0-preview", build: "test" },
@@ -43,6 +49,25 @@ test("server layout, project checks and deployment review", async ({
   await page.route("**/api/v1/**", (r) => {
     const key = new URL(r.request().url()).pathname.slice(8);
     if (key === "workspaces/1/openspec" && r.request().method() === "POST") {
+      if (r.request().postDataJSON().action === "plan") {
+        expect(r.request().postDataJSON()).toEqual({
+          action: "plan",
+          confirm: true,
+          branch: "main",
+          head: "test",
+          agent: "deepseek",
+          change: "test-plan",
+          note: "Review the criteria",
+        });
+        return r.fulfill({
+          json: {
+            project,
+            branch: "main",
+            head: "test",
+            notice: "Review the proposed plan",
+          },
+        });
+      }
       expect(r.request().postDataJSON()).toEqual({
         action: "init",
         confirm: true,
@@ -85,6 +110,13 @@ test("server layout, project checks and deployment review", async ({
   await page.getByRole("button", { name: "Initialize OpenSpec" }).click();
   await expect(page.getByText("Project structure detected")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("repository.png") });
+  project.changes = ["test-plan"];
+  await page.getByRole("button", { name: "Refresh project" }).click();
+  await page.getByLabel("Planning agent").selectOption("deepseek");
+  await page.getByLabel("Plan note").fill("Review the criteria");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Preview plan update" }).click();
+  await expect(page.getByText("Review the proposed plan")).toBeVisible();
   project.state = "invalid";
   await page.getByRole("button", { name: "Refresh project" }).click();
   await expect(page.getByText("Configuration check failed")).toBeVisible();

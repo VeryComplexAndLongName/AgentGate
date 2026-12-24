@@ -239,6 +239,8 @@ type Check = {
   state: "missing" | "invalid" | "ready";
   changes: string[];
   harness: boolean;
+  author?: string;
+  agents?: string[];
 };
 type Result = {
   project: Check;
@@ -250,7 +252,10 @@ type Result = {
 export function Project({ workspace: w }: { workspace: Workspace }) {
   const [result, setResult] = useState<Result>(),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [agent, setAgent] = useState("codex"),
+    [change, setChange] = useState(""),
+    [note, setNote] = useState("");
   const path = "workspaces/" + w.id + "/openspec";
   const project = result?.project;
   async function refresh() {
@@ -263,7 +268,15 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
       setError(message(e));
     }
   }
-  useVisibleRefresh(refresh, 60000);
+  useVisibleRefresh(
+    () => (result?.notice ? Promise.resolve() : refresh()),
+    60000,
+  );
+  const agents = project?.agents || [];
+  const provider = agents.includes(agent) ? agent : agents[0];
+  const selected = project?.changes.includes(change)
+    ? change
+    : project?.changes[0];
   async function execute(action: string) {
     if (!result || busy) return;
     if (
@@ -276,7 +289,13 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
           "\n" +
           (action === "init"
             ? "Create OpenSpec files in this checkout?"
-            : "Run the isolated project check?"),
+            : action === "plan"
+              ? "Send the planning documents and your note for " +
+                selected +
+                " to " +
+                provider +
+                " for a paid plan preview? The checkout stays read-only."
+              : "Run the isolated project check?"),
       )
     )
       return;
@@ -284,6 +303,9 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
     try {
       const next = await send<Result>(path, {
         action,
+        ...(action === "plan"
+          ? { agent: provider, change: selected, note }
+          : {}),
         confirm: true,
         branch: result.branch,
         head: result.head,
@@ -383,6 +405,7 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
             <h2>Repository</h2>
             <code>{w.path}</code>
             <p>Branch {result?.branch}</p>
+            <p>Git author {project?.author || "Not configured"}</p>
             <p>
               {project?.harness ? "Harness detected" : "No harness detected"}
             </p>
@@ -394,6 +417,63 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
           </section>
           <section className="card">
             <h2>Workbench</h2>
+            {project?.state === "ready" && selected && (
+              <div className="stack">
+                <label>
+                  Change
+                  <select
+                    value={selected}
+                    disabled={busy}
+                    onChange={(e) => setChange(e.target.value)}
+                  >
+                    {project.changes.map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Planning agent
+                  <select
+                    value={provider || ""}
+                    disabled={busy || !provider}
+                    onChange={(e) => setAgent(e.target.value)}
+                  >
+                    {!provider && <option value="">No configured agent</option>}
+                    {agents.includes("codex") && (
+                      <option value="codex">Codex</option>
+                    )}
+                    {agents.includes("deepseek") && (
+                      <option value="deepseek">DeepSeek</option>
+                    )}
+                  </select>
+                </label>
+                <label>
+                  Plan note
+                  <textarea
+                    value={note}
+                    maxLength={4000}
+                    disabled={busy}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                </label>
+                {!provider && <a href="#agents">Configure a planning agent</a>}
+                {!project.author && (
+                  <p>Set the local Git name and email first.</p>
+                )}
+                <button
+                  disabled={
+                    busy ||
+                    !provider ||
+                    !project.author ||
+                    !note.trim() ||
+                    new TextEncoder().encode(note).length > 4000
+                  }
+                  onClick={() => execute("plan")}
+                >
+                  Preview plan update
+                </button>
+              </div>
+            )}
             <button
               disabled={busy || project?.state !== "ready"}
               onClick={() => execute("diagnose")}

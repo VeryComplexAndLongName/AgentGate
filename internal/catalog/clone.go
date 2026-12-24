@@ -119,13 +119,18 @@ func (s *chats) openSpec(w http.ResponseWriter, r *http.Request) {
 	op := repository.Operation{Action: "openspec-status"}
 	if r.Method == http.MethodPost {
 		var in struct {
-			Action, Branch, Head string
-			Confirm              bool
+			Action, Branch, Head, Agent, Change, Note string
+			Confirm                                   bool
 		}
 		if !decode(w, r, &in) {
 			return
 		}
 		switch in.Action {
+		case "plan":
+			if (in.Agent != "codex" && in.Agent != "deepseek") || !repository.ValidName(in.Change) || strings.TrimSpace(in.Note) == "" || len(in.Note) > 4000 || strings.ContainsRune(in.Note, 0) {
+				fail(w, 400, "Select an agent, an active change and a note of up to 4000 bytes.")
+				return
+			}
 		case "init", "validate", "diagnose", "prepare":
 		default:
 			fail(w, 400, "Unknown Workbench action.")
@@ -135,7 +140,7 @@ func (s *chats) openSpec(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Confirm the current branch and operation.")
 			return
 		}
-		op = repository.Operation{Action: "openspec-" + in.Action, Head: in.Head, Branch: in.Branch, Confirm: true}
+		op = repository.Operation{Action: "openspec-" + in.Action, Head: in.Head, Branch: in.Branch, Confirm: true, Agent: in.Agent, Change: in.Change, Note: in.Note}
 	}
 	s.runProjectOperation(w, r, op)
 }
@@ -155,6 +160,23 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 		return
 	}
 	cfg := s.accounts.gitConfig()
+	if strings.HasPrefix(op.Action, "openspec-") {
+		op.CodexReady, op.DeepSeekReady = s.planProviders()
+	}
+	if op.Action == "openspec-plan" {
+		if (op.Agent == "codex" && !op.CodexReady) || (op.Agent == "deepseek" && !op.DeepSeekReady) {
+			fail(w, 409, "Check the selected agent in Settings.")
+			return
+		}
+		check := s.cfg.admission
+		if check == nil {
+			check = capacity
+		}
+		if reason := check(op.Directory, op.Agent); reason != "" {
+			fail(w, 409, reason)
+			return
+		}
+	}
 	if op.Action == "pull" || op.Action == "push" {
 		transfer := repository.Request{Source: op.URL, Username: op.Username, Token: op.Token}
 		if err := s.accounts.apply(cfg, &transfer); err != nil {
@@ -165,7 +187,7 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 	}
 	var id int64
 	switch op.Action {
-	case "commit", "switch", "branch", "addRemote", "pull", "push", "openspec-init", "openspec-validate", "openspec-diagnose", "openspec-prepare":
+	case "commit", "switch", "branch", "addRemote", "pull", "push", "openspec-init", "openspec-validate", "openspec-diagnose", "openspec-prepare", "openspec-plan":
 		owner, err := s.auth.current(r)
 		if err != nil {
 			fail(w, 401, "Sign in to continue.")
@@ -176,14 +198,27 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 		if strings.HasPrefix(op.Action, "openspec-") {
 			kind = "openspec"
 		}
-		id, err = insertTask(s.db, owner.ID, task{Workspace: workspace, Project: filepath.Base(op.Directory), Kind: kind, Action: strings.TrimPrefix(op.Action, "openspec-"), Status: "running"})
+		action := strings.TrimPrefix(op.Action, "openspec-")
+		if op.Action == "openspec-plan" {
+			action += " " + op.Change
+		}
+		id, err = insertTask(s.db, owner.ID, task{Workspace: workspace, Project: filepath.Base(op.Directory), Kind: kind, Model: op.Agent, Branch: op.Branch, Action: action, Status: "running"})
 		if err != nil {
 			dbError(w)
 			return
 		}
 	}
-	result := cfg.Run(op)
+	var result repository.Result
+	if op.Action == "openspec-plan" {
+		status := cfg.Run(repository.Operation{Action: "openspec-status", Directory: op.Directory})
+		result = repository.PreviewPlan(r.Context(), op, status, s.planAgent(op.Agent))
+	} else {
+		result = cfg.Run(op)
+	}
 	if id != 0 {
+		if result.Branch == "" {
+			result.Branch = op.Branch
+		}
 		status := "completed"
 		if result.Error != "" {
 			status = "failed"
@@ -191,6 +226,15 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 		if _, err := s.db.Exec("UPDATE tasks SET status=?,finished=?,branch=? WHERE id=?", status, time.Now().UnixMilli(), result.Branch, id); err != nil {
 			dbError(w)
 			return
+		}
+	}
+	if result.Project != nil {
+		result.Project.Agents = []string{}
+		if op.CodexReady {
+			result.Project.Agents = append(result.Project.Agents, "codex")
+		}
+		if op.DeepSeekReady {
+			result.Project.Agents = append(result.Project.Agents, "deepseek")
 		}
 	}
 	if result.Error != "" {

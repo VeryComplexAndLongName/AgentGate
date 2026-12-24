@@ -74,10 +74,15 @@ paths:
               required: [action, branch, head, confirm]
               additionalProperties: false
               properties:
-                action: { enum: [init, validate, diagnose, prepare] }
+                action: { enum: [init, validate, diagnose, prepare, plan] }
+                agent: { enum: [codex, deepseek] }
+                change: { type: string }
+                note: { type: string, minLength: 1, maxLength: 4000, description: Up to 4000 UTF-8 bytes. }
                 branch: { type: string }
                 head: { type: string }
                 confirm: { const: true }
+              if: { properties: { action: { const: plan } } }
+              then: { required: [agent, change, note] }
       responses:
         "200": { $ref: "#/components/responses/ProjectCheck" }
         default: { $ref: "#/components/responses/Error" }
@@ -1499,6 +1504,8 @@ components:
                 properties:
                   state: { enum: [missing, invalid, ready] }
                   harness: { type: boolean }
+                  author: { type: string }
+                  agents: { type: array, items: { enum: [codex, deepseek] } }
                   changes: { type: array, items: { type: string } }
     Error:
       description: Invalid input, forbidden origin, missing record, duplicate or database error
