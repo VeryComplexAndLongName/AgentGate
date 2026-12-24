@@ -9,6 +9,12 @@ export type StageResult = {
   branch: string;
   task: number;
   notice?: string;
+  tests?: {
+    status: "passed" | "failed" | "inspection";
+    package?: string;
+    durationMs: number;
+    output?: string;
+  };
   error?: string;
   preview?: {
     stage: string;
@@ -195,6 +201,16 @@ export function Stages({
             {preview && " / " + preview.change + " / " + preview.stage}
           </p>
           {result.error && <p role="alert">{result.error}</p>}
+          {result.tests && (
+            <details open={result.tests.status === "failed"}>
+              <summary>
+                {result.tests.status === "inspection"
+                  ? "Inspection only. No project tests ran."
+                  : `Go tests ${result.tests.status} / ${result.tests.package || "Setup"} / ${(result.tests.durationMs / 1000).toFixed(1)} s`}
+              </summary>
+              {result.tests.output && <pre>{result.tests.output}</pre>}
+            </details>
+          )}
           {result.notice && <pre>{result.notice}</pre>}
           {edits.map((e) => (
             <details key={e.path} open>
@@ -291,6 +307,13 @@ export function Stages({
                   placeholder="src/example.ts"
                 />
               </label>
+            )}
+            {stage === "verify" && (
+              <p>
+                Selecting Go files runs all tests in that package offline before
+                agent review. Use one package at a time in a trusted project.
+                Other files receive inspection only.
+              </p>
             )}
             <label>
               Stage note

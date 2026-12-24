@@ -51,7 +51,15 @@ type Remote struct {
 	Behind int    `json:"behind"`
 	Known  bool   `json:"known"`
 }
+type TestReport struct {
+	Status     string `json:"status"`
+	Package    string `json:"package,omitempty"`
+	DurationMS int64  `json:"durationMs"`
+	Output     string `json:"output,omitempty"`
+}
+
 type Result struct {
+	Tests    *TestReport   `json:"tests,omitempty"`
 	Preview  *Preview      `json:"preview,omitempty"`
 	Task     int64         `json:"task,omitempty"`
 	Project  *ProjectCheck `json:"project,omitempty"`
