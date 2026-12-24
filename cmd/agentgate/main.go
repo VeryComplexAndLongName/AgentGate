@@ -28,7 +28,12 @@ func main() {
 	flag.StringVar(&git.Relay, "git-relay", "", "optional loopback HTTPS relay for Gitea")
 	flag.StringVar(&git.CA, "git-ca", "", "relay CA certificate")
 	worker := flag.Bool("git-worker", false, "serve one clone request on stdio")
+	version := flag.Bool("version", false, "print server version and build")
 	flag.Parse()
+	if *version {
+		fmt.Printf("AgentGate %s build %s\n", catalog.Version, catalog.Build)
+		return
+	}
 	if *worker {
 		git.Root = *rootDir
 		if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" && git.Relay != "" {

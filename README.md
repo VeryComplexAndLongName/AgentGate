@@ -9,6 +9,7 @@ The server must stay online. If the agent needs your decision, it can wait for y
 ## What can I do with AgentGate?
 
 - **Run a long task on a private VM.** Connect over SSH and choose a frontier model available to your account. Codex or DeepSeek works on the server checkout while your computer is off. [Remote setup and diagram](docs/workflows.md#remote-development-on-a-private-vm)
+- **Track every launch.** Open **Tasks** to inspect the queue, start and finish times, model, effort and result. Stop a coding task from any signed-in owner device. [Tasks and queue](docs/workflows.md#tasks-and-queue)
 - **Develop from a specification.** Use OpenSpec in the repository to plan and validate a change. Run OpenSpec Workbench separately for that checkout, then use AgentGate to review the code and publish the branch. [OpenSpec workflow](docs/workflows.md#develop-from-an-openspec-change)
 - **Take a change through review.** Clone a GitHub, GitLab.com or Gitea repository, inspect diffs, commit selected files and push. Ask either agent to open a PR or MR, inspect CI and request a merge. [Git and review](docs/git.md#git-from-chat)
 - **Manage access.** The first account created with the setup code becomes the sole administrator (**Owner**). Only the owner can manage users. Viewers can inspect the project catalog and agent availability. [Access and recovery](docs/workflows.md#owner-and-viewer-access)
@@ -22,6 +23,8 @@ The server must stay online. If the agent needs your decision, it can wait for y
 **Personal preview.** One owner can use Codex via ChatGPT sign-in. Optional [DeepSeek setup](docs/linux.md#deepseek-coding-worker) uses a separately billed API key. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
 
 ## Build and run
+
+For a new Linux amd64 VM, see [the server package](docs/linux.md#server-package). The application header shows the responding server version and build.
 
 Install Go 1.27.5 and Node.js 24.21 with npm. From the repository root run
 
@@ -43,7 +46,7 @@ Open [the workbench](http://127.0.0.1:8787). Without `-root` coding is disabled.
 1. Use the private setup-code file under the data directory once to create an owner. Choose a username and a password of at least 12 characters.
 2. For Codex, open **Agents** and select **Sign in with ChatGPT**. Enter the displayed code at the official OpenAI page. Your plan and limits apply. Use the same owner login on each device.
 3. In **Workspaces** select **Clone repository**. Paste a GitHub, GitLab.com or configured Gitea URL or choose a provider and enter owner/repository. Set an optional folder name. Use **Settings / Credentials** to save an account per provider for clone, pull and push. Alternatively, expand **Private repository** for a one-time token. The server registers the checkout for Codex. Use **Add workspace** for an existing directory. See [Git and LAN setup](docs/git.md).
-4. Open **Chat** for the project. Choose the agent, model and effort. For DeepSeek, save your API key under **Settings / Credentials** first. Start a new conversation to switch providers. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. Only one turn runs at a time.
+4. Open **Chat** for the project. Choose the agent, model and effort. For DeepSeek, save your API key under **Settings / Credentials** first. Start a new conversation to switch providers. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. The server runs one turn at a time and queues additional conversations.
 5. On another device, sign in to the same server and open **Chat**. Select the conversation to see the result or a pending request. [What syncs across devices](docs/workflows.md#switch-between-devices). A server restart interrupts work. Check files before continuing. Forgetting a workspace deletes its AgentGate chats and leaves project files and the CLI's own history intact.
 
 ## Git from the browser

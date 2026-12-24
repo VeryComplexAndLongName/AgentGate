@@ -2,6 +2,22 @@
 
 Use a dedicated host or VM for trusted repositories. The example uses Ubuntu 22.04 and systemd. The server and laptop must both reserve 127.0.0.1:8787. Keep this port off the public network. SSH provides encryption and host authentication, so no HTTP reverse proxy or public TLS certificate is required.
 
+## Server package
+
+From a clean, checked source revision, run `npm ci` and `npm run package:linux` with Go, Node.js and tar available. The archive and its SHA-256 file appear in `bin/`. The binary includes the UI. The manifest identifies the version, build and revision. The bundle contains the systemd units, an optional DeepSeek worker script and a fresh-install script. Supply the official Codex CLI, Git and bubblewrap separately.
+
+Transfer the archive and checksum to a trusted directory on a dedicated Linux amd64 VM over SSH. Verify the checksum against the trusted release before extracting. In the following example, set `bundle` to the actual archive filename.
+
+```sh
+sha256sum -c "$bundle.sha256"
+tar -xzf "$bundle"
+cd "${bundle%.tar.gz}"
+bash install-linux.sh --check
+sudo bash install-linux.sh --install
+```
+
+The check verifies package files, platform, systemd, dependencies, the free port, service accounts and disk space. Installation creates the users and project root, installs services and checks health. It refuses to overwrite an existing deployment. If a step fails, inspect the partial state before retrying. Complete the private tunnel and enrollment steps below. For an existing installation, use [Maintenance](#maintenance) and preserve the original configuration.
+
 ## Installation
 
 1. Build the embedded UI and server as described in the README. Use the Linux target and CGO_ENABLED=0 when cross-compiling. Install the executable as root-owned /opt/agentgate/agentgate. Install an official Codex CLI (tested with 0.164.0). Point /opt/agentgate/codex/bin-root at the platform directory containing bin/codex and codex-path. Adjust PATH for any additional toolchains. Install Git and bubblewrap. Preserve verified tool archives outside project directories for reuse.

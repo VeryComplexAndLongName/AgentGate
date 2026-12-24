@@ -45,6 +45,10 @@ func Open(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = initializeTasks(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -114,19 +118,22 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	if err := accounts.loadGitea(); err != nil {
 		return nil, err
 	}
-	jobs := &chats{db: db, cfg: cfg, accounts: accounts}
+	jobs := &chats{db: db, cfg: cfg, accounts: accounts, auth: auth}
 	mux := http.NewServeMux()
 	auth.routes(mux)
 	accounts.routes(mux, auth)
 	jobs.routes(mux)
 	jobs.cloneRoutes(mux)
+	mux.HandleFunc("GET /api/v1/tasks", jobs.tasks)
+	mux.HandleFunc("POST /api/v1/tasks/{id}/stop", jobs.stopTask)
+	mux.HandleFunc("POST /api/v1/tasks/stop", jobs.stopTasks)
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/git", jobs.git)
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
 			dbError(w)
 			return
 		}
-		respond(w, 200, map[string]string{"status": "ok", "platform": runtime.GOOS, "arch": runtime.GOARCH})
+		respond(w, 200, map[string]string{"status": "ok", "platform": runtime.GOOS, "arch": runtime.GOARCH, "version": Version, "build": Build})
 	})
 	mux.HandleFunc("GET /api/v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		agents := []agent{{ID: "codex", Name: "OpenAI Codex"}, {ID: "claude", Name: "Claude Code"}}
@@ -206,7 +213,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
 		jobs.mu.Lock()
 		defer jobs.mu.Unlock()
-		if jobs.gitBusy || jobs.run != nil || jobs.clone.State == "running" {
+		if jobs.gitBusy || jobs.run != nil || len(jobs.queue) > 0 || jobs.clone.State == "running" {
 			fail(w, 409, "Wait for the running task before removing workspaces.")
 			return
 		}

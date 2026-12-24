@@ -12,6 +12,6 @@ DeepSeek uses the Harness CLI over ACP through a separate worker socket. The ser
 
 The optional Git integration provides six turn-scoped MCP tools for registered remotes. A separate Git worker uses the matching saved account for authorized requests. See [Git from chat](git.md#git-from-chat) for permissions, verification and the optional LAN relay.
 
-The server owns a single active turn. Each accepted message and its events are stored in SQLite. Polling by event ID allows multiple browsers to reconnect. Text deltas are batched and the completed message supersedes its preview. Individual event bodies are limited to 64 KiB. Pending approvals are held in memory with unique decision IDs. No automatic replay occurs on a crash. Startup marks unfinished chats interrupted. Removing a registration also removes its local chat records.
+The server owns a single active turn and a bounded queue. Each accepted message and its task record are committed together in SQLite. The queue holds execution parameters in memory and checks resources before dispatch. Polling by event ID allows multiple browsers to reconnect. Text deltas are batched and the completed message supersedes its preview. Individual event bodies are limited to 64 KiB. Pending approvals are held in memory with unique decision IDs. Startup marks unfinished tasks and chats interrupted without replay. Removing a registration also removes its linked chat records and tasks.
 
 See [Linux operations](linux.md) for private SSH transport and service limits and the [feature guide](workflows.md) for setup and usage.

@@ -44,3 +44,10 @@ The DeepSeek adapter SHALL deliver visible answer fragments as available, reconc
 #### Scenario: Tools and plans
 - **WHEN** ACP reports a command, file edit or plan
 - **THEN** the transcript identifies the activity and preserves the supplied result
+
+### Requirement: Deferred DeepSeek execution
+The service SHALL defer inference until admission and verify the configured credential before dispatch.
+
+#### Scenario: Key removed while waiting
+- **WHEN** a queued turn reaches dispatch with no usable key
+- **THEN** the turn fails without sending a paid request
