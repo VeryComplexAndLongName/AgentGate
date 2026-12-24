@@ -45,6 +45,16 @@ test("server layout, project checks and deployment review", async ({
     chats: [],
     codex: { account: { type: "chatgpt" }, models: [] },
     "workspaces/1/openspec": { project, branch: "main", head: "test" },
+    "workspaces/1/openspec/stages/13": {
+      status: "completed",
+      result: {
+        task: 13,
+        head: "test",
+        branch: "main",
+        notice: "Review verdict: ready",
+        preview: { stage: "review", change: "test-plan", edits: null },
+      },
+    },
     "workspaces/1/openspec/stages/12": {
       status: "completed",
       result: {
@@ -155,6 +165,20 @@ test("server layout, project checks and deployment review", async ({
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Apply reviewed changes" }).click();
   await expect(page.getByText("Applied to the working tree.")).toBeVisible();
+  service["workspaces/1/openspec"] = {
+    project,
+    branch: "main",
+    head: "test",
+    task: 13,
+  };
+  await page.reload();
+  await expect(page.getByText("Review verdict: ready")).toBeVisible({
+    timeout: 4000,
+  });
+  await expect(page.getByRole("button", { name: "Prepare run" })).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Apply reviewed changes" }),
+  ).toHaveCount(0);
   project.state = "invalid";
   await page.getByRole("button", { name: "Refresh project" }).click();
   await expect(page.getByText("Configuration check failed")).toBeVisible();
