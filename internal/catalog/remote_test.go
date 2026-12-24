@@ -24,7 +24,7 @@ func testRemote(t *testing.T, socket string) (string, http.Handler) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { db.Close() })
-	h, e := Handler(db, fstest.MapFS{}, addr, Config{Data: dir, Root: dir, Socket: socket, Git: repository.Config{Socket: socket}})
+	h, e := Handler(db, fstest.MapFS{}, addr, Config{Data: dir, Root: dir, Socket: socket, Git: repository.Config{Socket: socket}, admission: func(string, string) string { return "" }})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -89,6 +89,9 @@ func TestSessions(t *testing.T) {
 	viewer.do("PATCH", "users/1", `{"disabled":true}`, 403)
 	viewer.do("DELETE", "users/2", "", 403)
 	viewer.do("POST", "chats/1/interrupt", "{}", 403)
+	viewer.do("GET", "tasks", "", 403)
+	viewer.do("POST", "tasks/stop", `{"ids":[1]}`, 403)
+	viewer.do("POST", "tasks/1/stop", "{}", 403)
 	viewer.do("POST", "chats/1/decision", "{}", 403)
 	viewer.do("POST", "workspaces/1/git", `{"action":"status"}`, 403)
 	b.do("POST", "workspaces/1/git", `{"action":"status","directory":"/tmp"}`, 400)
@@ -176,7 +179,14 @@ func TestDetachedTurn(t *testing.T) {
 	if err = json.Unmarshal([]byte(wait(`"kind":"command"`)), &feed); err != nil {
 		t.Fatal(err)
 	}
-	b.do("POST", "chats", body, 409)
+	b.do("POST", "chats/1/messages", body, 409)
+	b.do("POST", "chats", body, 202)
+	if !strings.Contains(phone.do("GET", "tasks?status=queued", "", 200), `"id":2`) {
+		t.Fatal("missing queued task")
+	}
+	phone.do("POST", "tasks/2/stop", "{}", 204)
+	b.do("POST", "tasks/2/stop", "{}", 409)
+	b.do("POST", "tasks/stop", `{"ids":[2]}`, 204)
 	b.do("POST", "workspaces/1/git", `{"action":"commit"}`, 409)
 	b.do("DELETE", "workspaces/1", "", 409)
 	b.do("POST", "chats/1/decision", `{"id":"stale","accept":true}`, 409)
@@ -194,8 +204,12 @@ func TestDetachedTurn(t *testing.T) {
 	}
 	b.do("POST", "chats/1/messages", body, 202)
 	wait(`"pending":{"id"`)
+	phone.do("POST", "tasks/1/stop", "{}", 409)
+	if !strings.Contains(phone.do("GET", "tasks?status=running", "", 200), `"id":3`) {
+		t.Fatal("missing second launch")
+	}
 	b.do("POST", "auth/logout", "", 204)
-	phone.do("POST", "chats/1/interrupt", "{}", 204)
+	phone.do("POST", "tasks/3/stop", "{}", 204)
 	b.do("POST", "auth/login", `{"name":"owner","password":"testing-only-123"}`, 200)
 	wait(`"status":"interrupted"`)
 	b.do("DELETE", "workspaces/1", "", 204)

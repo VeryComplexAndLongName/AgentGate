@@ -18,7 +18,7 @@ func TestDeepSeekSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h, err := Handler(db, fstest.MapFS{}, addr, Config{Data: dir, Root: dir, DeepSocket: filepath.Join(dir, "missing")})
+	h, err := Handler(db, fstest.MapFS{}, addr, Config{Data: dir, Root: dir, DeepSocket: filepath.Join(dir, "missing"), admission: func(string, string) string { return "" }})
 	if err != nil {
 		t.Fatal(err)
 	}

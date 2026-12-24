@@ -62,10 +62,6 @@ CREATE TABLE IF NOT EXISTS events(
  kind TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_log ON events(chat,id);
-INSERT INTO events(chat,kind,body,created)
- SELECT id,'error','Server restarted. Check the working tree before continuing.',unixepoch()
- FROM chats WHERE status='running';
-UPDATE chats SET status='interrupted' WHERE status='running';
 `
 
 type account struct {

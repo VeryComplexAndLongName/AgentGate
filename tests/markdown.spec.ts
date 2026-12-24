@@ -1,5 +1,62 @@
 import { test, expect } from "@playwright/test";
 
+test("review and cancel a queued task on a phone", async ({ page }) => {
+  const task = {
+    id: 21,
+    actor: "owner",
+    chat: 2,
+    kind: "codex",
+    action: "turn",
+    model: "test-model",
+    effort: "high",
+    project: "app",
+    submitted: Date.now(),
+    status: "queued",
+    reason: "Waiting for CPU load to fall.",
+  };
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice("/api/v1/".length);
+    if (path === "tasks/21/stop") {
+      task.status = "canceled";
+      task.reason = "";
+      return route.fulfill({ status: 204 });
+    }
+    if (path === "tasks") {
+      const filter = url.searchParams.get("status");
+      return route.fulfill({
+        json: {
+          items: !filter || filter === task.status ? [task] : [],
+          next: 0,
+          active: task.status === "queued" ? [21] : [],
+        },
+      });
+    }
+    const data: Record<string, unknown> = {
+      "auth/me": { user: { id: 1, name: "owner", owner: true } },
+      health: { version: "0.3.0-preview", build: "demo" },
+      agents: [],
+      workspaces: [],
+    };
+    return route.fulfill({ json: data[path] });
+  });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/#tasks");
+  await expect(page.getByText(task.reason)).toBeVisible();
+  await expect(page.getByText("test-model / high effort")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open conversation for task 21" }),
+  ).toHaveAttribute("href", "#chat/2");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Cancel queued task 21" }).click();
+  await expect(page.locator(".task-status")).toHaveText("Canceled");
+  await page.getByLabel("Task status").selectOption("running");
+  await expect(page.getByText("No matching tasks")).toBeVisible();
+});
+
 test("DeepSeek previews, activities, Git confirmation and reload", async ({
   page,
 }) => {

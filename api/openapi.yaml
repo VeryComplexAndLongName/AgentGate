@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AgentGate Workbench
-  version: 0.2.0-preview
+  version: 0.3.0-preview
 servers:
   - url: /api/v1
 security:
@@ -18,11 +18,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, platform, arch]
+                required: [status, platform, arch, version, build]
                 properties:
                   status: { const: ok }
                   platform: { type: string }
                   arch: { type: string }
+                  version: { type: string }
+                  build: { type: string, description: Checked source revision or local build identifier }
         default: { $ref: "#/components/responses/Error" }
   /agents:
     get:
@@ -846,6 +848,62 @@ paths:
             },
         },
     }
+  /tasks:
+    get:
+      operationId: listTasks
+      description: Owner only. Latest launches first. Includes coding turns, clones and Git changes.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/TaskStatus" }
+        - name: before
+          in: query
+          description: Exclusive task ID cursor from next.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Up to 25 tasks. A zero next cursor marks the end.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next, active]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Task" } }
+                  next: { type: integer, minimum: 0 }
+                  active: { type: array, items: { type: integer, minimum: 1 }, description: Running and queued coding task IDs across all pages }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/stop:
+    post:
+      operationId: stopTasks
+      description: Owner only. Stop only the selected coding task IDs.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 33, items: { type: integer, minimum: 1 } }
+      responses:
+        "204": { description: Cancellation accepted }
+        default: { $ref: "#/components/responses/Error" }
+  /tasks/{id}/stop:
+    post:
+      operationId: stopTask
+      description: Owner only. Cancel a queued turn or request interruption of the matching active turn.
+      security: [{ session: [], writeHeader: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "204": { description: Cancellation accepted }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /chats:
     {
       "get":
@@ -914,8 +972,8 @@ paths:
                             {
                               "type": "object",
                               "properties":
-                                { "id": { "type": "integer", "minimum": 1 } },
-                              "required": ["id"],
+                                { "id": { "type": "integer", "minimum": 1 }, "task": { "type": "integer", "minimum": 1 }, "status": { "enum": ["queued", "running"] } },
+                              "required": ["id", "task", "status"],
                             },
                         },
                     },
@@ -961,8 +1019,8 @@ paths:
                             {
                               "type": "object",
                               "properties":
-                                { "id": { "type": "integer", "minimum": 1 } },
-                              "required": ["id"],
+                                { "id": { "type": "integer", "minimum": 1 }, "task": { "type": "integer", "minimum": 1 }, "status": { "enum": ["queued", "running"] } },
+                              "required": ["id", "task", "status"],
                             },
                         },
                     },
@@ -1081,6 +1139,28 @@ components:
         description: Send the value 1 on writes,
       }
   schemas:
+    TaskStatus:
+      type: string
+      enum: [queued, running, completed, failed, interrupted, canceled]
+    Task:
+      type: object
+      required: [id, actor, project, kind, action, status, submitted]
+      properties:
+        id: { type: integer, minimum: 1 }
+        actor: { type: string }
+        project: { type: string }
+        workspace: { type: integer, minimum: 1 }
+        chat: { type: integer, minimum: 1 }
+        kind: { enum: [codex, deepseek, git] }
+        action: { type: string }
+        model: { type: string }
+        effort: { type: string }
+        branch: { type: string }
+        status: { $ref: "#/components/schemas/TaskStatus" }
+        reason: { type: string }
+        submitted: { type: integer, description: Unix milliseconds }
+        started: { type: integer, description: Unix milliseconds at dispatch }
+        finished: { type: integer, description: Unix milliseconds at termination }
     CloneJob:
       type: object
       required: [state]
@@ -1150,7 +1230,7 @@ components:
             "effort": { "type": "string" },
             "provider": { "type": "string", "enum": ["codex", "deepseek"] },
             "status":
-              { "enum": ["running", "completed", "interrupted", "failed"] },
+              { "$ref": "#/components/schemas/TaskStatus" },
             "updated": { "type": "integer", "minimum": 1 },
           },
         "required":
@@ -1268,7 +1348,9 @@ components:
                     },
                   ],
               },
-            "status": { "type": "string" },
+            "status": { "$ref": "#/components/schemas/TaskStatus" },
+            "task": { "type": "integer", "minimum": 1 },
+            "reason": { "type": "string" },
           },
         "required": ["events", "more", "pending", "status"],
       }
