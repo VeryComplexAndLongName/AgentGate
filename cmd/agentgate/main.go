@@ -17,6 +17,17 @@ import (
 )
 
 func main() {
+	switch filepath.Base(os.Args[0]) {
+	case "codex-acp", "dsh":
+		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			fmt.Println("AgentGate planning adapter", catalog.Version)
+			return
+		}
+		if err := repository.PlanAdapter(os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	port := flag.Uint("port", 8787, "loopback port")
 	data := flag.String("data", "", "private directory for the workspace database")
 	rootDir := flag.String("root", "", "allowed server workspace directory (required for Codex)")

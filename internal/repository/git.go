@@ -19,19 +19,24 @@ import (
 )
 
 type Operation struct {
-	Directory string   `json:"-"`
-	Confirm   bool     `json:"confirm"`
-	Action    string   `json:"action"`
-	Branch    string   `json:"branch"`
-	Head      string   `json:"head"`
-	Name      string   `json:"name"`
-	Email     string   `json:"email"`
-	Message   string   `json:"message"`
-	Paths     []string `json:"paths"`
-	Remote    string   `json:"remote"`
-	URL       string   `json:"url"`
-	Username  string   `json:"username"`
-	Token     string   `json:"token"`
+	Agent         string   `json:"-"`
+	Change        string   `json:"-"`
+	Note          string   `json:"-"`
+	CodexReady    bool     `json:"codexReady,omitempty"`
+	DeepSeekReady bool     `json:"deepSeekReady,omitempty"`
+	Directory     string   `json:"-"`
+	Confirm       bool     `json:"confirm"`
+	Action        string   `json:"action"`
+	Branch        string   `json:"branch"`
+	Head          string   `json:"head"`
+	Name          string   `json:"name"`
+	Email         string   `json:"email"`
+	Message       string   `json:"message"`
+	Paths         []string `json:"paths"`
+	Remote        string   `json:"remote"`
+	URL           string   `json:"url"`
+	Username      string   `json:"username"`
+	Token         string   `json:"token"`
 }
 type File struct {
 	Path string `json:"path"`

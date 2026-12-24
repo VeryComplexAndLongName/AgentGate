@@ -28,6 +28,9 @@ func (s *chats) resources(w http.ResponseWriter, r *http.Request) {
 	root := s.cfg.Root
 	info, err := os.Stat(root)
 	v := resources{Platform: runtime.GOOS, Arch: runtime.GOARCH, Cores: runtime.NumCPU(), Root: root, RootOK: err == nil && info.IsDir(), Checked: time.Now().UnixMilli(), Tools: repository.WorkbenchTools()}
+	if info, err := os.Stat(s.cfg.Socket); err == nil && info.Mode()&os.ModeSocket != 0 {
+		v.Tools["Codex"] = true
+	}
 	measure(&v)
 	respond(w, 200, v)
 }

@@ -47,6 +47,10 @@ func (g checkout) workbench(op Operation) Result {
 		"--ro-bind", "/opt/agentgate/node", "/opt/agentgate/node", "--ro-bind", "/opt/agentgate/workbench", "/opt/agentgate/workbench",
 		mount, g.path, "/project", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/home", "--chdir", "/project",
 		"--setenv", "PATH", "/opt/agentgate/node/bin:" + runtimeRoot + ":/usr/bin", "--setenv", "HOME", "/home", "--setenv", "NO_COLOR", "1", "--setenv", "OPENSPEC_TELEMETRY", "0", bin}
+	if action == "diagnose" {
+		flags = append(flags[:len(flags)-1], planAdapters(op.CodexReady, op.DeepSeekReady)...)
+		flags = append(flags, "--setenv", "PATH", "/agents:/opt/agentgate/node/bin:"+runtimeRoot+":/usr/bin", bin)
+	}
 	cmd := exec.CommandContext(g.ctx, "/usr/bin/bwrap", append(flags, args...)...)
 	var output limited
 	cmd.Stdout = &output

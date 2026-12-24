@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,9 +23,13 @@ func WorkbenchTools() map[string]bool {
 	return tools
 }
 
+type PlanAgent func(context.Context, string) (string, error)
+
 type ProjectCheck struct {
 	State   string   `json:"state"`
 	Changes []string `json:"changes"`
+	Agents  []string `json:"agents,omitempty"`
+	Author  string   `json:"author,omitempty"`
 	Harness bool     `json:"harness"`
 }
 
@@ -48,8 +53,12 @@ func (g checkout) inspectProject() Result {
 			return result
 		}
 	}
-	if info, err = os.Lstat(filepath.Join(g.path, "agent-harness.json")); err == nil {
-		if !info.Mode().IsRegular() {
+	for _, dir := range []string{root, g.path} {
+		info, err = os.Lstat(filepath.Join(dir, "agent-harness.json"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
 			return result
 		}
 		check.Harness = true
@@ -64,6 +73,11 @@ func (g checkout) inspectProject() Result {
 		}
 	}
 	sort.Strings(check.Changes)
+	name, err := g.git("config", "--local", "--get", "user.name")
+	email, mailErr := g.git("config", "--local", "--get", "user.email")
+	if err == nil && mailErr == nil && strings.TrimSpace(name) != "" && strings.Contains(email, "@") {
+		check.Author = strings.TrimSpace(name) + " <" + strings.TrimSpace(email) + ">"
+	}
 	check.State = "ready"
 	return result
 }
