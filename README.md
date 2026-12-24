@@ -1,8 +1,8 @@
 # AgentGate Workbench
 
-**Start a coding task on your laptop. Switch it off. Pick up where you left off from another device.**
+**Start a coding task on your laptop. Switch it off. Check progress on your phone.**
 
-AgentGate Workbench lets you move long-running development work to a server you control. Ask an agent to refactor a module and run the test suite. Once the server accepts the task, you can close the browser or turn off your computer. The server keeps running the task and recording progress. Reconnect later to inspect the changes, read the test results or answer a request for approval.
+AgentGate Workbench lets you move long-running development work to a server you control. Ask an agent to refactor a module and run the test suite. Once the server accepts the task, you can close the browser or turn off your computer. Sign in to the same server with the same account on your phone to see the conversation, inspect changes, read test results or answer a request for approval.
 
 The server must stay online. If the agent needs your decision, it can wait for you. A server restart interrupts active work.
 
@@ -11,7 +11,7 @@ The server must stay online. If the agent needs your decision, it can wait for y
 - **Run a long task on a private VM.** Connect over SSH and choose a frontier model available to your account. Codex or DeepSeek works on the server checkout while your computer is off. [Remote setup and diagram](docs/workflows.md#remote-development-on-a-private-vm)
 - **Develop from a specification.** Use OpenSpec in the repository to plan and validate a change. Run OpenSpec Workbench separately for that checkout, then use AgentGate to review the code and publish the branch. [OpenSpec workflow](docs/workflows.md#develop-from-an-openspec-change)
 - **Take a change through review.** Clone a GitHub, GitLab.com or Gitea repository, inspect diffs, commit selected files and push. Ask either agent to open a PR or MR, inspect CI and request a merge. [Git and review](docs/git.md#git-from-chat)
-- **Share a project catalog.** Give a viewer access to workspace paths and agent availability while keeping chat, credentials and changes under the owner's control. [Access and recovery](docs/workflows.md#owner-and-viewer-access)
+- **Manage access.** The first account created with the setup code becomes the sole administrator (**Owner**). Only the owner can manage users. Viewers can inspect the project catalog and agent availability. [Access and recovery](docs/workflows.md#owner-and-viewer-access)
 
 **Remote access risk.** SSH forwarding requires no VPN. Check whether the provider permits use from both your location and the VM's location. Using a VM to bypass regional restrictions may violate the provider's terms. OpenAI warns that access from an unsupported country or territory may lead to account suspension or blocking. The provider may be able to identify remote operation. Use this setup at your own risk and only where permitted. [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) | [Supported countries and territories](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)
 
@@ -44,7 +44,7 @@ Open [the workbench](http://127.0.0.1:8787). Without `-root` coding is disabled.
 2. For Codex, open **Agents** and select **Sign in with ChatGPT**. Enter the displayed code at the official OpenAI page. Your plan and limits apply. Use the same owner login on each device.
 3. In **Workspaces** select **Clone repository**. Paste a GitHub, GitLab.com or configured Gitea URL or choose a provider and enter owner/repository. Set an optional folder name. Use **Settings / Credentials** to save an account per provider for clone, pull and push. Alternatively, expand **Private repository** for a one-time token. The server registers the checkout for Codex. Use **Add workspace** for an existing directory. See [Git and LAN setup](docs/git.md).
 4. Open **Chat** for the project. Choose the agent, model and effort. For DeepSeek, save your API key under **Settings / Credentials** first. Start a new conversation to switch providers. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. Only one turn runs at a time.
-5. You can close the laptop. Select the conversation on return to see the result or a pending request. A server restart interrupts work. Check files before continuing. Forgetting a workspace deletes its AgentGate chats and leaves project files and the CLI's own history intact.
+5. On another device, sign in to the same server and open **Chat**. Select the conversation to see the result or a pending request. [What syncs across devices](docs/workflows.md#switch-between-devices). A server restart interrupts work. Check files before continuing. Forgetting a workspace deletes its AgentGate chats and leaves project files and the CLI's own history intact.
 
 ## Git from the browser
 

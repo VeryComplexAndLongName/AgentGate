@@ -34,6 +34,7 @@ import { Users, Credentials } from "./access";
 import { AgentAccount, Chat } from "./chat";
 import "./remote.css";
 import { CloneRepository } from "./clone";
+import { useVisibleRefresh } from "./useVisibleRefresh";
 type Agent = { id: string; name: string; available: boolean };
 type Health = { platform: string; arch: string };
 type Catalog = { agents: Agent[]; workspaces: Workspace[]; health: Health };
@@ -215,24 +216,34 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
   const agentsView = page === "agents";
   const chatView = user.owner && page === "chat";
   const { owner } = user;
-  async function refresh() {
-    setBusy(true);
+  const catalogRead = useRef(0);
+  async function refresh(background = false) {
+    const read = ++catalogRead.current;
+    if (!background) setBusy(true);
     try {
       const [health, agents, workspaces] = await Promise.all([
         request<Health>("health"),
         request<Agent[]>("agents"),
         request<Workspace[]>("workspaces"),
       ]);
+      if (read !== catalogRead.current) return;
       setData({ health, agents, workspaces });
       setError("");
     } catch (e) {
-      setError(message(e));
+      if (read === catalogRead.current && (!background || !data))
+        setError(message(e));
     } finally {
-      setBusy(false);
+      if (read === catalogRead.current) setBusy(false);
     }
   }
+  useVisibleRefresh(async () => {
+    if (
+      !busy &&
+      (!data || chatView || agentsView || !page || page === "workspaces")
+    )
+      await refresh(true);
+  });
   useEffect(() => {
-    void refresh();
     const change = () => setRoute(location.hash);
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
@@ -399,7 +410,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                 title="Refresh catalog"
                 aria-label="Refresh catalog"
                 disabled={busy}
-                onClick={refresh}
+                onClick={() => refresh()}
               >
                 <RefreshCw />
               </button>
