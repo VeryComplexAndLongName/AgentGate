@@ -6,6 +6,16 @@ case "${1:---check}" in
   --check|--install) ;;
   *) echo 'Usage: bash install-linux.sh [--check|--install]' >&2; exit 2 ;;
 esac
+root=${2:-/srv/agentgate/projects}
+if [[ ! "$root" =~ ^/srv/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$ || "$root" = /srv/agentgate ]]; then
+  echo 'Choose a new absolute workspace directory under /srv with simple path segments.' >&2
+  exit 1
+fi
+parent=$(dirname "$root")
+while [[ "$parent" != /srv ]]; do
+  if [[ -L "$parent" ]]; then echo 'Workspace parent must not be a symbolic link.' >&2; exit 1; fi
+  parent=$(dirname "$parent")
+done
 test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64 || { echo 'Requires Linux amd64.' >&2; exit 1; }
 sha256sum --check --quiet SHA256SUMS
 if [[ -f /opt/agentgate/agentgate ]]; then
@@ -17,7 +27,7 @@ for tool in systemctl useradd getent git bwrap install curl ss; do
 done
 test -d /run/systemd/system || { echo 'Requires active systemd.' >&2; exit 1; }
 test -x /opt/agentgate/codex/bin-root/bin/codex || { echo 'Install the official Codex CLI first. See linux.md.' >&2; exit 1; }
-for path in /srv/agentgate/projects /var/lib/agentgate /var/lib/agworker /etc/systemd/system/agentgate*; do
+for path in "$root" /var/lib/agentgate /var/lib/agworker /etc/systemd/system/agentgate*; do
   if [[ -e "$path" || -L "$path" ]]; then
     echo "Existing installation or data at $path. See linux.md for upgrades." >&2
     exit 1
@@ -36,18 +46,22 @@ for mount in /opt /var/lib /srv; do
   available=$(df -Pk "$mount" | awk 'END {print $4}')
   if (( available < 1024*1024 )); then echo "Allow at least 1 GiB free under $mount." >&2; exit 1; fi
 done
-echo 'Preflight passed. Allow extra space for repositories, build tools and agent packages.'
+echo "Preflight passed for $root. Allow extra space for repositories, build tools and agent packages."
 if [[ "${1:---check}" == --check ]]; then exit 0; fi
 test "$(id -u)" = 0 || { echo 'Installation requires root privileges.' >&2; exit 1; }
 echo 'Creating service accounts and workspace root'
 useradd -r -U -m -d /var/lib/agentgate -s /usr/sbin/nologin agentgate
 useradd -r -U -m -d /var/lib/agworker -s /usr/sbin/nologin agworker
 chmod 700 /var/lib/agentgate /var/lib/agworker
-install -d -o agworker -g agentgate -m 2750 /srv/agentgate/projects
+install -d -o agworker -g agentgate -m 2750 "$root"
 echo 'Installing AgentGate and systemd units'
 install -m 0755 agentgate /opt/agentgate/agentgate
 install -m 0644 deepseek-worker.sh /opt/agentgate/
-install -m 0644 agentgate*.service agentgate*.socket /etc/systemd/system/
+install -m 0644 agentgate*.socket /etc/systemd/system/
+for unit in agentgate*.service; do
+  sed "s|/srv/agentgate/projects|$root|g" "$unit" > "/etc/systemd/system/$unit"
+  chmod 0644 "/etc/systemd/system/$unit"
+done
 systemctl daemon-reload
 systemctl enable --now agentgate-git.socket agentgate-codex.socket agentgate.service
 echo 'Checking server health'

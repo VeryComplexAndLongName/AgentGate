@@ -15,6 +15,7 @@ import { request, send, message } from "./api";
 import "./settings.css";
 
 export type DeepStatus = {
+  invalid?: boolean;
   enabled: boolean;
   saved: boolean;
   updated: number;
@@ -29,6 +30,7 @@ const policies = {
 type Account = {
   policy?: Policy;
   enabled?: boolean;
+  invalid?: boolean;
   provider: "github" | "gitlab" | "gitea" | "deepseek";
   origin: string;
   defaultOrigin?: string;
@@ -279,6 +281,28 @@ function Editor({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [repository, setRepository] = useState("");
+  const [probe, setProbe] = useState("");
+  async function checkDeep(token: string) {
+    setBusy(true);
+    setProbe("");
+    try {
+      const status = await send<{ valid: boolean; available: boolean }>(
+        "settings/deepseek/check",
+        { token },
+      );
+      setProbe(
+        !status.valid
+          ? "DeepSeek rejected this key."
+          : status.available
+            ? "Key valid. Balance available."
+            : "Key valid. Check your balance.",
+      );
+    } catch (e) {
+      setProbe(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   const [result, setResult] = useState<Connection>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -481,12 +505,34 @@ function Editor({
                   : "Access token"}
               <input
                 name="token"
+                onChange={() => setProbe("")}
                 type="password"
                 autoComplete="new-password"
                 maxLength={1024}
                 required
               />
             </label>
+            {deep && (
+              <div className="row">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={(e) => {
+                    const field =
+                      e.currentTarget.form?.elements.namedItem("token");
+                    if (
+                      field instanceof HTMLInputElement &&
+                      field.reportValidity()
+                    )
+                      void checkDeep(field.value);
+                  }}
+                >
+                  <PlugZap />
+                  Test token
+                </button>
+                <span role="status">{probe}</span>
+              </div>
+            )}
             {deep ? (
               <p>
                 DeepSeek bills API usage separately. The agent can read project
@@ -610,7 +656,7 @@ export function Settings({ developer = false }: { developer?: boolean }) {
     }
   }
   return (
-    <main className="page content settings">
+    <section className="settings">
       <div className="row">
         <h2>Settings / Credentials</h2>
         <button
@@ -649,6 +695,40 @@ export function Settings({ developer = false }: { developer?: boolean }) {
                 <code>{a.origin || "No Gitea server configured"}</code>
               </div>
               <div className="account-tools">
+                {a.provider === "deepseek" && a.saved && !a.unavailable && (
+                  <button
+                    title="Test DeepSeek token"
+                    aria-label="Test DeepSeek token"
+                    className="icon"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setError("");
+                      setNotice("");
+                      try {
+                        const v = await send<{
+                          valid: boolean;
+                          available: boolean;
+                        }>("settings/deepseek/check");
+                        await load();
+                        if (!v.valid)
+                          setError(
+                            "DeepSeek rejected the saved key. Replace it in Settings.",
+                          );
+                        else if (!v.available)
+                          setError("Key valid. Check your DeepSeek balance.");
+                        else
+                          setNotice("DeepSeek key valid. Balance available.");
+                      } catch (e) {
+                        setError(message(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <PlugZap />
+                  </button>
+                )}
                 {a.provider !== "deepseek" && a.saved && !a.unavailable && (
                   <button
                     className="icon"
@@ -723,6 +803,12 @@ export function Settings({ developer = false }: { developer?: boolean }) {
                   : "DeepSeek worker is not configured on this server."}
               </p>
             )}
+            {a.invalid && (
+              <p role="alert">
+                DeepSeek rejected this key. Replace it or test the saved token
+                again.
+              </p>
+            )}
             {a.unavailable ? (
               <p role="alert">
                 Origin or encryption key changed. Replace or delete this
@@ -790,6 +876,6 @@ export function Settings({ developer = false }: { developer?: boolean }) {
           }}
         />
       )}
-    </main>
+    </section>
   );
 }

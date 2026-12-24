@@ -451,7 +451,7 @@ func (u account) scope() int64 {
 
 func developerRoute(r *http.Request) bool {
 	path := r.URL.Path
-	if path == "/api/v1/settings/deepseek" || path == "/api/v1/workspaces" || path == "/api/v1/chats" || path == "/api/v1/tasks" || path == "/api/v1/tasks/stop" {
+	if path == "/api/v1/settings/deepseek/check" || path == "/api/v1/settings/deepseek" || path == "/api/v1/workspaces" || path == "/api/v1/chats" || path == "/api/v1/tasks" || path == "/api/v1/tasks/stop" {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/chats/") || strings.HasPrefix(path, "/api/v1/tasks/") {

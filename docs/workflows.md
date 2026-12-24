@@ -1,6 +1,6 @@
 # AgentGate feature guide
 
-AgentGate keeps development work running on your server when your computer is off. Start with [use cases and installation](../README.md). For planned screens, see [Design prototype](#design-prototype).
+AgentGate keeps development work running on your server when your computer is off. Start with [use cases and installation](../README.md). For the layout and operational limits, see [Design prototype](#design-prototype).
 
 - [Remote development on a private VM](#remote-development-on-a-private-vm)
 - [Switch between devices](#switch-between-devices)
@@ -108,7 +108,7 @@ Cancel a queued turn or request interruption of an active one. **Stop all** targ
 
 ## Develop from an OpenSpec change
 
-OpenSpec and OpenSpec Workbench are separate tools for the repository. AgentGate can work on their files and run available project commands through the coding agent. Install the tools for the intended user and check the project's conventions first.
+OpenSpec and OpenSpec Workbench are separate tools for the repository. See [Workbench runtime](linux.md#workbench-runtime) for the optional isolated project checks. AgentGate can work on their files and run available project commands through the coding agent. Install the tools for the intended user and check the project's conventions first.
 
 1. Open the trusted checkout on the VM. For this repository, run `npm ci` and `npm run diagnose` from its root. Other projects may use different scripts.
 2. Create and review a proposal, design, delta specifications and tasks. Use `npx openspec validate <change-name> --strict` to validate the change. To inspect it in OpenSpec Workbench, run `npm run workbench` separately. Use the printed local URL. For remote viewing, keep the service on loopback and use a separate authorized SSH forward for its port.
@@ -137,10 +137,11 @@ For example, ask "Inspect the open pull requests on origin and summarize the lat
 
 ## Design prototype
 
-The interactive design prototype explores a multi-server interface. Its controls simulate local state. The shipped application connects to one server per instance.
+The workbench uses the reviewed layout with live data. The prototype's scenarios and sample projects are replaced by actual server readings and registered workspaces.
 
-- **Servers** explores a collapsible server list, per-server status, renaming, SSH connection changes and a deployment wizard with preflight, installation or upgrade, progress and rollback.
-- **Resources** explores CPU, memory, disk and root checks, workload profiles, package estimates by version, alerts and OpenSpec Workbench installation. Estimates allow for shared dependencies, temporary files and reserve space. Real workloads may need more.
-- **Workspace** explores workspace and task panels, individual and bulk stops, Git actions and an OpenSpec panel for missing, misconfigured or ready repositories.
-- **Settings** explores per-server root migration, agent installation and removal, token testing and chat disabled states. In **Agents**, open the agent settings, enter a sample token, choose **Test token** and then **Save token** after a successful check. The field clears and only the simulated status remains. Missing or rejected tokens disable chat for that agent and link to its settings. See [actual provider setup](#workspaces-and-coding-agents) for the released authentication paths.
-- **Help** explores linked message identifiers and troubleshooting details. The prototype does not provision servers, install packages, verify real credentials or perform remote writes.
+- **Servers** shows the current connection and local SSH profiles. Add a profile with **Add server** or edit it in **Settings**. The wizard prepares commands for an SSH client. The administrator checks the target, transfers the package and applies the installation or upgrade. Profiles contain no passwords or keys. Each browser session connects to one server over a private tunnel. **All tasks** covers the current server and the signed-in account's scope.
+- **Workspace** opens chat. Use **Workspaces** for registration, clone and Git, or **Tasks** for history and cancellation. The conversation button opens the saved chats. Drag the message field to resize it. The server keeps running after the browser closes.
+- **Resources** reports Linux memory, one-minute load per logical CPU, free disk space, the workspace root and installed tools. It refreshes every minute while visible. Select a workload profile to compare current readings with estimates. The two-run profile estimates capacity. The coding queue remains serial. Use **Check** to refresh immediately.
+- **OpenSpec** appears in Workspaces for the owner when the required Linux runtime is detected. It checks the project structure, lists active changes and offers initialization, validation and diagnostics. **Prepare run** displays stages. These commands use the registered checkout and require the current branch, commit and confirmation. A failed check displays the CLI report. Run the separate assisted harness with a configured agent and review gate.
+- **Settings** contains server connection details, workspace storage, agent and Git credentials and appearance. The administrator performs storage migration and agent installation outside the browser. **Test token** checks a DeepSeek key against the provider without starting inference. A rejected saved key disables chat until replacement or a successful check. The rejection cache resets on restart.
+- **Help** links message identifiers to the relevant troubleshooting guide.

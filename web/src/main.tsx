@@ -15,10 +15,10 @@ import {
   PanelLeftOpen,
   Settings as Gear,
   MessageSquare,
+  HelpCircle,
   Moon,
   Plus,
   RefreshCw,
-  Server,
   Sun,
   Terminal,
   Trash2,
@@ -41,6 +41,16 @@ import { CloneRepository } from "./clone";
 import { useVisibleRefresh } from "./useVisibleRefresh";
 import { Tasks } from "./tasks";
 import "./tasks.css";
+import { ServerList, Wizard, saved, current } from "./servers";
+import {
+  Health as Resources,
+  Project,
+  Instruction,
+  ready,
+  type Report,
+} from "./resources";
+import { Help } from "./help";
+import "./workbench.css";
 type Agent = { id: string; name: string; available: boolean };
 type Health = {
   platform: string;
@@ -92,6 +102,7 @@ function WorkspaceDialog({
           method: "DELETE",
         });
       close();
+      if (add) location.hash = "workspaces";
       await refresh();
     } catch (e) {
       setError(message(e));
@@ -156,12 +167,14 @@ function WorkspaceDialog({
             <label>
               Preferred agent
               <select name="agent">
-                {catalog.agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                    {a.available ? "" : " (not found)"}
-                  </option>
-                ))}
+                {catalog.agents
+                  .filter((a) => a.id !== "deepseek")
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                      {a.available ? "" : " (not found)"}
+                    </option>
+                  ))}
               </select>
             </label>
           </>
@@ -243,9 +256,67 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
   const [route, setRoute] = useState(location.hash);
   const [collapsed, setCollapsed] = useState(false);
   const [page, id] = route.slice(1).split("/");
-  const agentsView = page === "agents";
+
   const coding = user.owner || user.developer;
   const chatView = coding && page === "chat";
+  const [list, setList] = useState(() => (user.owner ? saved() : []));
+  const active = current(list);
+  const [report, setReport] = useState<Report>();
+  const [healthError, setHealthError] = useState("");
+  const [lastChat, setLastChat] = useState("");
+  const [limit, setLimit] = useState(12);
+  const [destination, setDestination] = useState("");
+  const [tasks, setTasks] = useState(0);
+  const project = data?.workspaces.find((w) => w.id === Number(id));
+
+  const [mobile, setMobile] = useState(false);
+  const showWork =
+    !page || page === "workspaces" || page === "chat" || page === "tasks";
+  const chatRoute = chatView ? id || "" : lastChat;
+  const panel =
+    page === "tasks" && coding
+      ? "tasks"
+      : page === "workspaces" ||
+          !coding ||
+          (!data?.workspaces.some((w) => w.agent !== "claude") && !page)
+        ? "workspaces"
+        : "";
+  const connection = {
+    list,
+    active,
+    report,
+    error: healthError || error,
+    owner: user.owner,
+  };
+  const [checking, setChecking] = useState(false);
+  async function monitor() {
+    if (!user.owner || checking) return;
+    setChecking(true);
+    try {
+      const r = await request<Report>("resources");
+      if (!r?.tools) throw Error("Server monitoring unavailable.");
+      setReport(r);
+      setHealthError("");
+    } catch (e) {
+      setHealthError(message(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+  useVisibleRefresh(monitor, 60000);
+  useVisibleRefresh(async () => {
+    if (!coding) return;
+    try {
+      const data = await request<{ active: number[] }>("tasks?status=running");
+      setTasks(data.active.length);
+    } catch {
+      setTasks(0);
+    }
+  }, 4000);
+  useEffect(() => {
+    if (chatView) setLastChat(id || "");
+    setMobile(false);
+  }, [route]);
   const { owner } = user;
   const catalogRead = useRef(0);
   async function refresh(background = false) {
@@ -268,11 +339,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
     }
   }
   useVisibleRefresh(async () => {
-    if (
-      !busy &&
-      (!data || chatView || agentsView || !page || page === "workspaces")
-    )
-      await refresh(true);
+    if (!busy) await refresh(true);
   });
   useEffect(() => {
     const change = () => setRoute(location.hash);
@@ -288,12 +355,18 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
     }
   }, [dark]);
   const theme = dark ? "Use light theme" : "Use dark theme";
-  const count = data?.agents.filter((a) => a.available).length;
+
   return (
-    <div className={collapsed ? "shell collapsed" : "shell"}>
+    <div
+      className={
+        "shell workbench" +
+        (collapsed ? " collapsed" : "") +
+        (mobile ? " mobile-open" : "")
+      }
+    >
       <header>
         <div className="page bar">
-          <a className="brand" href="#workspaces">
+          <a className="brand" href="#chat">
             <img src="/mark.svg" alt="" width="30" height="30" />
             AgentGate Workbench
           </a>
@@ -348,92 +421,316 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
         >
           {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
         </button>
-        {[
-          { name: "Workspaces", icon: Folder, visible: true },
-          { name: "Chat", icon: MessageSquare, visible: coding },
-          { name: "Tasks", icon: ListChecks, visible: coding },
-          { name: "Agents", icon: Terminal, visible: true },
-          { name: "Users", icon: UsersRound, visible: owner },
-          { name: "Settings", icon: Gear, visible: coding },
-        ]
-          .filter((item) => item.visible)
-          .map(({ name, icon: Icon }) => (
-            <a
-              key={name}
-              title={name}
-              aria-label={name}
-              aria-current={
-                (page || "workspaces") === name.toLowerCase()
-                  ? "page"
-                  : undefined
-              }
-              href={"#" + name.toLowerCase()}
-            >
-              <Icon />
-              <span>{name}</span>
-            </a>
-          ))}
+        <button
+          className="icon mobile-toggle"
+          aria-label={mobile ? "Close menu" : "Open menu"}
+          title={mobile ? "Close menu" : "Open menu"}
+          aria-expanded={mobile}
+          onClick={() => setMobile(!mobile)}
+        >
+          {mobile ? <X /> : <PanelLeftOpen />}
+        </button>
+        <ServerList {...connection} />
+        <div className="nav-separator" />
+        {coding && (
+          <a href="#tasks" aria-label="All tasks" title="All tasks">
+            <ListChecks />
+            <span>
+              All tasks<small>{tasks} active</small>
+            </span>
+          </a>
+        )}
+        {owner && (
+          <a href="#users" aria-label="Users" title="Users">
+            <UsersRound />
+            <span>Users</span>
+          </a>
+        )}
+        <a href="#agents" title="Agents" aria-label="Agents">
+          <Terminal />
+          <span>Agents</span>
+        </a>
+        {coding && (
+          <a
+            href="#settings"
+            aria-label="Settings"
+            title="Settings"
+            aria-current={page === "settings" ? "page" : undefined}
+          >
+            <Gear />
+            <span>Settings</span>
+          </a>
+        )}
+        <a
+          href="#help"
+          aria-label="Help"
+          title="Help"
+          aria-current={page === "help" ? "page" : undefined}
+        >
+          <HelpCircle />
+          <span>Help</span>
+        </a>
       </nav>
-      {page === "settings" && coding ? (
-        <Settings developer={user.developer} />
-      ) : page === "tasks" && coding ? (
-        <Tasks />
-      ) : page === "password" ? (
-        <main className="page content">
-          <Credentials
-            mode="password"
-            done={async (fields) => {
-              await send("auth/password", Object.fromEntries(fields));
-              location.hash = "workspaces";
-              logout();
-            }}
-          />
-        </main>
-      ) : page === "users" && owner ? (
-        <Users />
-      ) : chatView && data ? (
-        <Chat
-          userID={user.id}
-          developer={user.developer}
-          route={id || ""}
-          workspaces={data.workspaces.filter(
-            (w) => w.agent === "codex" || w.agent === "deepseek",
-          )}
-        />
-      ) : (
-        <main>
-          <section className="hero">
-            <div className="page intro">
-              <div>
-                <div className="tag">
-                  <Server />
-                  AgentGate Server
+      <div className="canvas">
+        {(showWork || page === "resources" || page === "repository") && (
+          <div
+            className="page server-tabs"
+            role="navigation"
+            aria-label="Server views"
+          >
+            <a
+              href="#chat"
+              aria-current={page !== "resources" ? "page" : undefined}
+            >
+              Workspace
+            </a>
+            {owner && (
+              <a
+                href="#resources"
+                aria-current={page === "resources" ? "page" : undefined}
+              >
+                Resources
+              </a>
+            )}
+            <code>{active.host}</code>
+            {owner && (
+              <a
+                href="#resources"
+                title={healthError || "Check server health"}
+                aria-label="Server health"
+              >
+                <span
+                  className={
+                    "dot " +
+                    (healthError ? "offline" : report?.rootOK ? "" : "warn")
+                  }
+                />
+              </a>
+            )}
+          </div>
+        )}
+        {page === "help" ? (
+          <Help id={id} />
+        ) : page === "resources" && owner ? (
+          <main>
+            <section className="hero">
+              <div className="page intro">
+                <div>
+                  <div className="tag">
+                    Server settings / {active.name} / {active.host}
+                  </div>
+                  <h1>OpenSpec Workbench readiness</h1>
+                  <p>VM resources and tools available to the server worker.</p>
+                  <div className="workspace-actions">
+                    <button
+                      className="primary"
+                      onClick={monitor}
+                      disabled={checking}
+                    >
+                      <RefreshCw />
+                      Check
+                    </button>
+                    <a className="link" href="#deploy">
+                      Deploy AgentGate server
+                    </a>
+                  </div>
                 </div>
-                <h1>
-                  {agentsView ? (
-                    <>
-                      Coding <strong>agents</strong>
-                    </>
-                  ) : (
-                    <>
-                      Project <strong>workspaces</strong>
-                    </>
-                  )}
-                </h1>
-                <p>
-                  {agentsView
-                    ? "Manage your coding connection on the server."
-                    : user.developer
-                      ? "Create a private project folder and work on it with DeepSeek."
-                      : "Register a project directory and choose its preferred coding agent."}
-                </p>
-                {agentsView ? (
-                  <a className="link" href="#workspaces">
-                    View workspaces <ArrowRight />
-                  </a>
+                <img className="art" src="/network.svg" alt="" />
+              </div>
+            </section>
+            <Resources report={report} error={healthError} />
+          </main>
+        ) : owner && page === "repository" && project && ready(report) ? (
+          <Project workspace={project} key={project.id} />
+        ) : owner && page === "install" ? (
+          <Instruction />
+        ) : owner && ["deploy", "edit", "connect"].includes(page) ? (
+          <Wizard
+            key={route}
+            {...connection}
+            edit={
+              page === "deploy"
+                ? undefined
+                : [active, ...list].find(
+                    (c) => encodeURIComponent(c.host) === id,
+                  )
+            }
+            onSave={setList}
+          />
+        ) : page === "settings" && coding ? (
+          <main>
+            <section className="hero">
+              <div className="page intro">
+                <div>
+                  <div className="tag">AgentGate</div>
+                  <h1>Settings</h1>
+                  <p>Server connections and account preferences.</p>
+                </div>
+                <img className="art" src="/network.svg" alt="" />
+              </div>
+            </section>
+            <div className="page layout">
+              <div className="stack">
+                <section className="card">
+                  <h2>Server settings</h2>
+                  <div className="row">
+                    <label>
+                      Server
+                      <select
+                        value={active.host}
+                        onChange={(e) =>
+                          (location.hash =
+                            "connect/" + encodeURIComponent(e.target.value))
+                        }
+                      >
+                        {[
+                          active,
+                          ...list.filter((c) => c.host !== active.host),
+                        ].map((c) => (
+                          <option key={c.host} value={c.host}>
+                            {c.name} / {c.host}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <i
+                      className={
+                        "dot " +
+                        (healthError ? "offline" : report?.rootOK ? "" : "warn")
+                      }
+                      title={healthError || "Connection status"}
+                    />
+                  </div>
+                </section>
+                <section className="card">
+                  <div className="row">
+                    <h2>Agents</h2>
+                    <a href="#agents" className="link">
+                      Manage agents
+                    </a>
+                  </div>
+                </section>
+                {owner && (
+                  <>
+                    <section className="card">
+                      <div className="row">
+                        <h2>Server connection</h2>
+                        <a
+                          className="link"
+                          href={"#edit/" + encodeURIComponent(active.host)}
+                        >
+                          Edit connection
+                        </a>
+                      </div>
+                      <p>
+                        {active.auth === "key"
+                          ? "SSH key"
+                          : "Username and password"}{" "}
+                        / Port {active.port}
+                      </p>
+                    </section>
+                    <section className="card">
+                      <div className="row">
+                        <h2>Workspace storage</h2>
+                        <a href="#storage" className="link">
+                          Change workspace root
+                        </a>
+                      </div>
+                      <div className="row">
+                        <strong>{active.name}</strong>
+                        <code>{active.host}</code>
+                      </div>
+                      <code>{report?.root || "Unavailable"}</code>
+                      <p>{data?.workspaces.length} registered workspaces</p>
+                    </section>
+                  </>
+                )}
+                <section className="card">
+                  <div className="row">
+                    <h2>Appearance</h2>
+                    <button onClick={() => setDark(!dark)}>Switch theme</button>
+                  </div>
+                </section>
+                <Settings developer={user.developer} />
+              </div>
+              <section className="card">
+                <h2>Servers</h2>
+                <ServerList {...connection} settings />
+              </section>
+            </div>
+          </main>
+        ) : page === "storage" && owner ? (
+          <main className="page content">
+            <section className="card">
+              <h2>Change workspace root</h2>
+              <p>Current root</p>
+              <code>{report?.root || "Unavailable"}</code>
+              <label>
+                New workspace root
+                <input
+                  value={destination}
+                  placeholder="/srv/projects"
+                  onChange={(e) => setDestination(e.target.value)}
+                />
+              </label>
+              {destination &&
+                (!/^\/srv\/[a-zA-Z0-9_-]+(\/[a-zA-Z0-9_-]+)*$/.test(
+                  destination,
+                ) ||
+                destination === report?.root ||
+                destination.startsWith(report?.root + "/") ||
+                report?.root.startsWith(destination + "/") ? (
+                  <p role="alert">Choose a separate directory under /srv.</p>
                 ) : (
-                  coding && (
-                    <div className="workspace-actions">
+                  <>
+                    <h3>Migration plan</h3>
+                    <p>
+                      Verify the target, free space and permissions before
+                      copying.
+                    </p>
+                    <code>
+                      {report?.root} / {destination}
+                    </code>
+                    <p>
+                      Registered projects {data?.workspaces.length} / Active
+                      coding tasks {tasks}
+                    </p>
+                  </>
+                ))}
+              <p>
+                Stop active jobs and back up the database and projects. Check
+                available space, copy hidden files and worktrees, verify
+                ownership and update all worker paths together. Keep the
+                previous root for rollback.
+              </p>
+              <a className="link" href="#settings">
+                Server settings
+              </a>
+            </section>
+          </main>
+        ) : page === "password" ? (
+          <main className="page content">
+            <Credentials
+              mode="password"
+              done={async (fields) => {
+                await send("auth/password", Object.fromEntries(fields));
+                location.hash = "workspaces";
+                logout();
+              }}
+            />
+          </main>
+        ) : page === "users" && owner ? (
+          <Users />
+        ) : showWork ? (
+          <main className="workspace-page">
+            <section className="hero">
+              <div className="page intro">
+                <div>
+                  <div className="tag">{active.host}</div>
+                  <h1>Workspace</h1>
+                  <p>Agent chat and project activity on this server.</p>
+                  <div className="workspace-actions">
+                    {coding && (
                       <button
                         className="primary"
                         disabled={!data || busy || !!error}
@@ -442,38 +739,150 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                         <Plus />
                         Add workspace
                       </button>
-                      {owner && <CloneRepository refresh={refresh} />}
-                    </div>
-                  )
-                )}
+                    )}
+                    <a
+                      className="link"
+                      aria-current={panel === "workspaces" ? "page" : undefined}
+                      href="#workspaces"
+                    >
+                      <Folder />
+                      Workspaces
+                    </a>
+                    {coding && (
+                      <a
+                        className="link"
+                        aria-label="Tasks"
+                        aria-current={panel === "tasks" ? "page" : undefined}
+                        href="#tasks"
+                      >
+                        <ListChecks />
+                        Tasks {tasks > 0 && <small>{tasks}</small>}
+                      </a>
+                    )}
+                  </div>
+                </div>
+                <img className="art" src="/network.svg" alt="" />
               </div>
-              <img className="art" src="/network.svg" alt="" />
+            </section>
+            <div className={"page work-layout" + (panel ? " has-panel" : "")}>
+              {coding &&
+              data &&
+              !data.agents.some((a) => a.id !== "claude" && a.available) &&
+              !chatRoute.match(/^\d+$/) ? (
+                <section className="card">
+                  <h2>Agent chat</h2>
+                  <p>No coding agents are available on this server.</p>
+                  <a className="link" href="#agents">
+                    Agent settings
+                  </a>
+                </section>
+              ) : (
+                coding &&
+                data && (
+                  <Chat
+                    userID={user.id}
+                    agents={data.agents
+                      .filter((a) => a.available)
+                      .map((a) => a.id)}
+                    developer={user.developer}
+                    route={chatRoute}
+                    panel={!!panel}
+                    workspaces={data.workspaces.filter(
+                      (w) => w.agent === "codex" || w.agent === "deepseek",
+                    )}
+                  />
+                )
+              )}
+              {panel === "tasks" ? (
+                <Tasks />
+              ) : panel === "workspaces" ? (
+                <section className="card workspace-list">
+                  <div className="row">
+                    <h2>Workspaces</h2>
+                    {owner && <CloneRepository refresh={refresh} />}
+                  </div>
+                  {error ? (
+                    <p role="alert">{error} Refresh to retry.</p>
+                  ) : !data ? (
+                    <p role="status">Reading catalog...</p>
+                  ) : data.workspaces.length ? (
+                    <ul>
+                      {data.workspaces.slice(0, limit).map((w) => (
+                        <li key={w.id}>
+                          <span className="tile">
+                            <Folder />
+                          </span>
+                          <div className="grow">
+                            <strong>{label(w.path)}</strong>
+                            {!user.developer && <code>{w.path}</code>}
+                          </div>
+                          <span className="agent">
+                            {data.agents.find((a) => a.id === w.agent)?.name}
+                          </span>
+                          {owner && <GitButton workspace={w} />}
+                          {owner && ready(report) && (
+                            <a className="link" href={"#repository/" + w.id}>
+                              OpenSpec
+                            </a>
+                          )}
+                          {coding && w.agent !== "claude" && (
+                            <a
+                              href={"#chat/new-" + w.id}
+                              className="link"
+                              title="Start conversation"
+                              aria-label={"Chat in " + label(w.path)}
+                            >
+                              <MessageSquare /> Use in chat
+                            </a>
+                          )}
+                          {owner && (
+                            <button
+                              className="icon"
+                              title="Forget workspace"
+                              aria-label={"Forget " + label(w.path)}
+                              disabled={busy}
+                              onClick={() =>
+                                setAction({ kind: "forget", workspace: w })
+                              }
+                            >
+                              <Trash2 />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="empty">
+                      <FolderPlus />
+                      <h3>No workspaces yet</h3>
+                      <p>
+                        Add a folder to keep its path and agent preference here.
+                      </p>
+                    </div>
+                  )}
+                  {data && data.workspaces.length > limit && (
+                    <button onClick={() => setLimit(limit + 12)}>
+                      Load more
+                    </button>
+                  )}
+                </section>
+              ) : null}
             </div>
-          </section>
-          <div className="page content">
+          </main>
+        ) : (
+          <main className="page content">
             <div className="row">
-              <h2>
-                {agentsView ? "Agent discovery" : "Registered folders"}{" "}
-                <span className="number">
-                  {data &&
-                    (agentsView ? data.agents.length : data.workspaces.length)}
-                </span>
-              </h2>
+              <h2>Agents</h2>
               <button
                 className="icon"
                 title="Refresh catalog"
                 aria-label="Refresh catalog"
-                disabled={busy}
                 onClick={() => refresh()}
               >
                 <RefreshCw />
               </button>
             </div>
-            {error ? (
-              <p role="alert">{error} Refresh to retry.</p>
-            ) : !data ? (
-              <p role="status">Reading catalog...</p>
-            ) : agentsView ? (
+            {data ? (
               <>
                 {coding && (
                   <>
@@ -512,68 +921,12 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                     : "Codex and DeepSeek support chat. Claude Code is listed for discovery."}
                 </p>
               </>
-            ) : data.workspaces.length ? (
-              <ul>
-                {data.workspaces.map((w) => (
-                  <li key={w.id}>
-                    <span className="tile">
-                      <Folder />
-                    </span>
-                    <div className="grow">
-                      <strong>{label(w.path)}</strong>
-                      {!user.developer && <code>{w.path}</code>}
-                    </div>
-                    <span className="agent">
-                      {data.agents.find((a) => a.id === w.agent)?.name}
-                    </span>
-                    {owner && <GitButton workspace={w} />}
-                    {coding && w.agent !== "claude" && (
-                      <a
-                        href={"#chat/new-" + w.id}
-                        className="link"
-                        title="Start conversation"
-                        aria-label={"Chat in " + label(w.path)}
-                      >
-                        <MessageSquare /> Chat
-                      </a>
-                    )}
-                    {owner && (
-                      <button
-                        className="icon"
-                        title="Forget workspace"
-                        aria-label={"Forget " + label(w.path)}
-                        disabled={busy}
-                        onClick={() =>
-                          setAction({ kind: "forget", workspace: w })
-                        }
-                      >
-                        <Trash2 />
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
             ) : (
-              <div className="empty">
-                <FolderPlus />
-                <h3>No workspaces yet</h3>
-                <p>Add a folder to keep its path and agent preference here.</p>
-              </div>
+              <p>Loading agents...</p>
             )}
-            {data && !error && (
-              <div className="meta">
-                <span>
-                  <span className="dot" />
-                  Connected to {data.health.platform} / {data.health.arch}
-                </span>
-                <a href="#agents">
-                  {count} of {data.agents.length} agents found <ArrowRight />
-                </a>
-              </div>
-            )}
-          </div>
-        </main>
-      )}
+          </main>
+        )}
+      </div>
       {action && data && (
         <WorkspaceDialog
           developer={user.developer}

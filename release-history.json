@@ -5,6 +5,17 @@
     {
       "id": "agentgate",
       "name": "AgentGate Workbench",
+      "version": "0.5.0-preview",
+      "prerelease": true,
+      "released_at": "2026-12-24T10:50:52.000Z",
+      "summary": "Workspace brings chat, projects and tasks together. Resources shows server capacity. Owners can check OpenSpec projects and test DeepSeek keys.",
+      "links": {
+        "release": "https://github.com/VeryComplexAndLongName/AgentGate/commit/7acb7096c060ba957f75e199dff7253e4a0a07bb"
+      }
+    },
+    {
+      "id": "agentgate",
+      "name": "AgentGate Workbench",
       "version": "0.4.0-preview",
       "prerelease": true,
       "released_at": "2026-12-24T10:07:32Z",
