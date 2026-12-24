@@ -1,8 +1,23 @@
 # AgentGate Workbench
 
-![AgentGate - Git branches passing through two blue arches](docs/agentgate-cover.jpg)
+**Start a coding task on your laptop. Switch it off. Pick up where you left off from another device.**
 
-Use your browser to work on repositories stored on a personal development server. Chat with Codex or DeepSeek, select a model and reasoning effort, inspect commands and diffs, respond to approval requests and return to long tasks from another device.
+AgentGate Workbench lets you move long-running development work to a server you control. Ask an agent to refactor a module and run the test suite. Once the server accepts the task, you can close the browser or turn off your computer. The server keeps running the task and recording progress. Reconnect later to inspect the changes, read the test results or answer a request for approval.
+
+The server must stay online. If the agent needs your decision, it can wait for you. A server restart interrupts active work.
+
+## What can I do with AgentGate?
+
+- **Run a long task on a private VM.** Connect over SSH and choose a frontier model available to your account. Codex or DeepSeek works on the server checkout while your computer is off. [Remote setup and diagram](docs/workflows.md#remote-development-on-a-private-vm)
+- **Develop from a specification.** Use OpenSpec in the repository to plan and validate a change. Run OpenSpec Workbench separately for that checkout, then use AgentGate to review the code and publish the branch. [OpenSpec workflow](docs/workflows.md#develop-from-an-openspec-change)
+- **Take a change through review.** Clone a GitHub, GitLab.com or Gitea repository, inspect diffs, commit selected files and push. Ask either agent to open a PR or MR, inspect CI and request a merge. [Git and review](docs/git.md#git-from-chat)
+- **Share a project catalog.** Give a viewer access to workspace paths and agent availability while keeping chat, credentials and changes under the owner's control. [Access and recovery](docs/workflows.md#owner-and-viewer-access)
+
+**Remote access risk.** SSH forwarding requires no VPN. Check whether the provider permits use from both your location and the VM's location. Using a VM to bypass regional restrictions may violate the provider's terms. OpenAI warns that access from an unsupported country or territory may lead to account suspension or blocking. The provider may be able to identify remote operation. Use this setup at your own risk and only where permitted. [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) | [Supported countries and territories](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)
+
+[Feature guide](docs/workflows.md) | [Linux and SSH setup](docs/linux.md) | [Security](SECURITY.md) | [Design prototype and release differences](docs/workflows.md#design-prototype)
+
+![AgentGate - Git branches passing through two blue arches](docs/agentgate-cover.jpg)
 
 **Personal preview.** One owner can use Codex via ChatGPT sign-in. Optional [DeepSeek setup](docs/linux.md#deepseek-coding-worker) uses a separately billed API key. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
 
@@ -45,9 +60,3 @@ Choose **Git** beside a workspace or in the chat header after the agent stops. I
 - [Security and limitations](SECURITY.md)
 
 Gitea is the source of truth. GitHub hosts published snapshots. Development, code review and CI take place in Gitea.
-
-## Agent activity and Git
-
-Codex and DeepSeek share the chat transcript. Inspect commands, results, plans, file changes and diffs as they arrive. Open a row for the full recorded detail. DeepSeek shows a temporary writing preview while its ACP session prepares the saved message.
-
-With **Use automatically** enabled in Git settings, ask either agent to check a named remote, pull or push through `workspace_git`. Review the target and revision before approving. See [managed transfers](docs/git.md#git-from-chat).
