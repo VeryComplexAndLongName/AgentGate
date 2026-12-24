@@ -146,6 +146,8 @@ export function AgentAccount({
   );
 }
 type Thread = {
+  actor?: number;
+  project?: string;
   provider?: "codex" | "deepseek";
   id: number;
   workspace: number;
@@ -388,9 +390,11 @@ function SignIn({
 
 export function Chat({
   userID,
+  developer,
   route,
   workspaces,
 }: {
+  developer?: boolean;
   userID: number;
   route: string;
   workspaces: Workspace[];
@@ -428,7 +432,7 @@ export function Chat({
   const [connecting, setConnecting] = useState(false);
   const [lookup, refreshProvider] = useState(0);
   useEffect(() => {
-    if (connecting) return;
+    if (connecting || developer) return;
     let stopped = false;
     function read() {
       request<Provider>("codex")
@@ -448,7 +452,7 @@ export function Chat({
       stopped = true;
       window.removeEventListener("focus", read);
     };
-  }, [connecting, lookup]);
+  }, [connecting, lookup, developer]);
   return (
     <main className="page chat">
       {connecting && (
@@ -485,7 +489,9 @@ export function Chat({
             <small>
               {t.provider === "deepseek" ? "DeepSeek / " : ""}
               {label(
-                workspaces.find((w) => w.id === t.workspace)?.path || "",
+                t.project ||
+                  workspaces.find((w) => w.id === t.workspace)?.path ||
+                  "",
               )}{" "}
               /{" "}
               {observed?.id === t.id && id === t.id
@@ -495,7 +501,7 @@ export function Chat({
           </a>
         ))}
       </aside>
-      {!workspaces.length ? (
+      {!workspaces.length && !id ? (
         <a href="#workspaces" className="link">
           Add a coding workspace first
         </a>
@@ -510,6 +516,8 @@ export function Chat({
             ":" +
             (id ? "chat:" + id : "new:" + selected)
           }
+          developer={developer}
+          readOnly={!!active?.actor && active.actor !== userID}
           thread={active}
           onStatus={setObserved}
           workspace={selected}
@@ -543,6 +551,8 @@ const deepModels: Model[] = [
 }));
 function Conversation({
   draftKey,
+  developer,
+  readOnly,
   checking: codexChecking,
   connect,
   retryConnection,
@@ -554,6 +564,8 @@ function Conversation({
   connectionError: codexError,
 }: {
   draftKey: string;
+  developer?: boolean;
+  readOnly: boolean;
   thread?: Thread;
   onStatus: (value: { id: number; status: string }) => void;
   workspace: number;
@@ -564,13 +576,15 @@ function Conversation({
   connect: () => void;
   retryConnection: () => void;
 }) {
-  const [agent, setAgent] = useState(thread?.provider || "codex");
+  const [agent, setAgent] = useState(
+    thread?.provider || (developer ? "deepseek" : "codex"),
+  );
   const deep = agent === "deepseek",
     agentName = deep ? "DeepSeek" : "Codex";
   const [state, setState] = useState<DeepStatus>();
   const [deepError, setDeepError] = useState("");
   useEffect(() => {
-    if (!deep) return;
+    if (!deep || readOnly) return;
     let disposed = false;
     function load() {
       request<DeepStatus>("settings/deepseek")
@@ -590,7 +604,7 @@ function Conversation({
       disposed = true;
       window.removeEventListener("focus", load);
     };
-  }, [deep]);
+  }, [deep, readOnly]);
   const checking = deep ? !state && !deepError : codexChecking;
   const connectionError = deep
     ? deepError ||
@@ -731,7 +745,7 @@ function Conversation({
           className="agent-choice"
           aria-label="Coding agent"
           value={agent}
-          disabled={!!id || busy}
+          disabled={!!id || busy || developer}
           onChange={(e) => {
             setAgent(e.target.value === "deepseek" ? "deepseek" : "codex");
             setModel("");
@@ -739,26 +753,30 @@ function Conversation({
             setError("");
           }}
         >
-          <option value="codex">Codex</option>
+          {!developer && <option value="codex">Codex</option>}
           <option value="deepseek">DeepSeek</option>
         </select>
-        <select
-          aria-label="Workspace"
-          disabled={!!id}
-          value={workspace}
-          onChange={(e) => (location.hash = "chat/new-" + e.target.value)}
-        >
-          {workspaces.map((w) => (
-            <option key={w.id} value={w.id} title={w.path}>
-              {label(w.path)}
-            </option>
-          ))}
-        </select>
-        {workspaces
-          .filter((w) => w.id === workspace)
-          .map((w) => (
-            <GitButton key={w.id} workspace={w} />
-          ))}
+        {readOnly ? (
+          <span>{thread?.project} / Read only</span>
+        ) : (
+          <select
+            aria-label="Workspace"
+            disabled={!!id}
+            value={workspace}
+            onChange={(e) => (location.hash = "chat/new-" + e.target.value)}
+          >
+            {workspaces.map((w) => (
+              <option key={w.id} value={w.id} title={w.path}>
+                {label(w.path)}
+              </option>
+            ))}
+          </select>
+        )}
+        {!developer &&
+          !readOnly &&
+          workspaces
+            .filter((w) => w.id === workspace)
+            .map((w) => <GitButton key={w.id} workspace={w} />)}
         <span role="status" className={running ? "ready" : ""}>
           {pending ? "Waiting for you" : status || "New chat"}
         </span>
@@ -832,111 +850,130 @@ function Conversation({
           )}
         </div>
       )}
-      {connectionError && <p role="alert">{connectionError}</p>}
-      <form className="compose" onSubmit={submit}>
-        <textarea
-          rows={3}
-          placeholder={"Ask " + agentName + " to edit files or run tests..."}
-          aria-label="Message"
-          aria-describedby="send-hint"
-          value={draft}
-          onChange={(e) => updateDraft(e.target.value)}
-          disabled={deep && !selected}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              !e.repeat &&
-              !e.ctrlKey &&
-              !e.altKey &&
-              !e.metaKey
-            ) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        <div className="row">
-          {selected && (
-            <Picker
-              name="Model"
-              value={selected.model}
-              options={models!.map((m) => ({
-                value: m.model,
-                label: m.displayName || m.model,
-              }))}
-              choose={(id) => {
-                setModel(id);
-                setEffort("");
+      {readOnly ? (
+        running && (
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={() => act("interrupt")}
+          >
+            Stop task
+          </button>
+        )
+      ) : (
+        <>
+          {connectionError && <p role="alert">{connectionError}</p>}
+          <form className="compose" onSubmit={submit}>
+            <textarea
+              rows={3}
+              placeholder={
+                "Ask " + agentName + " to edit files or run tests..."
+              }
+              aria-label="Message"
+              aria-describedby="send-hint"
+              value={draft}
+              onChange={(e) => updateDraft(e.target.value)}
+              disabled={deep && !selected}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing &&
+                  !e.repeat &&
+                  !e.ctrlKey &&
+                  !e.altKey &&
+                  !e.metaKey
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
               }}
             />
-          )}
-          {levels.length > 0 && (
-            <Picker
-              name="Reasoning effort"
-              value={level || levels[0].reasoningEffort}
-              options={levels.map((l) => ({
-                label: l.reasoningEffort,
-                value: l.reasoningEffort,
-              }))}
-              choose={setEffort}
-            />
-          )}
-          {deep && !selected && !running && (
-            <a className="link" href="#settings">
-              {checking
-                ? "Checking DeepSeek..."
-                : "Set up DeepSeek in Settings"}
-            </a>
-          )}
-          {!deep && !selected && !running && (
-            <button
-              type="button"
-              className="primary"
-              disabled={checking}
-              onClick={connectionError ? retryConnection : connect}
-            >
-              {connectionError ? <RefreshCw /> : <LogIn />}
-              {checking
-                ? "Checking ChatGPT..."
-                : connectionError
-                  ? "Retry connection"
-                  : "Sign in with ChatGPT"}
-            </button>
-          )}
-          {running ? (
-            <button
-              type="button"
-              className="icon danger"
-              title={status === "queued" ? "Cancel queued task" : "Stop task"}
-              aria-label={
-                status === "queued" ? "Cancel queued task" : "Stop task"
-              }
-              disabled={busy}
-              onClick={() => act("interrupt")}
-            >
-              <Square />
-            </button>
-          ) : (
-            selected && (
-              <button
-                className="icon primary"
-                title="Send message (Enter)"
-                aria-label="Send message"
-                disabled={busy || !draft.trim()}
-              >
-                <ArrowUp />
-              </button>
-            )
-          )}
-        </div>
-        <small id="send-hint">
-          {!selected && !running && !checking && !connectionError && !deep
-            ? "Connect to choose a model and send your draft."
-            : "Enter to send / Shift+Enter for a new line"}
-        </small>
-      </form>
+            <div className="row">
+              {selected && (
+                <Picker
+                  name="Model"
+                  value={selected.model}
+                  options={models!.map((m) => ({
+                    value: m.model,
+                    label: m.displayName || m.model,
+                  }))}
+                  choose={(id) => {
+                    setModel(id);
+                    setEffort("");
+                  }}
+                />
+              )}
+              {levels.length > 0 && (
+                <Picker
+                  name="Reasoning effort"
+                  value={level || levels[0].reasoningEffort}
+                  options={levels.map((l) => ({
+                    label: l.reasoningEffort,
+                    value: l.reasoningEffort,
+                  }))}
+                  choose={setEffort}
+                />
+              )}
+              {deep && !selected && !running && (
+                <a className="link" href="#settings">
+                  {checking
+                    ? "Checking DeepSeek..."
+                    : "Set up DeepSeek in Settings"}
+                </a>
+              )}
+              {!deep && !selected && !running && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={checking}
+                  onClick={connectionError ? retryConnection : connect}
+                >
+                  {connectionError ? <RefreshCw /> : <LogIn />}
+                  {checking
+                    ? "Checking ChatGPT..."
+                    : connectionError
+                      ? "Retry connection"
+                      : "Sign in with ChatGPT"}
+                </button>
+              )}
+              {running ? (
+                <button
+                  type="button"
+                  className="icon danger"
+                  title={
+                    status === "queued" ? "Cancel queued task" : "Stop task"
+                  }
+                  aria-label={
+                    status === "queued" ? "Cancel queued task" : "Stop task"
+                  }
+                  disabled={busy}
+                  onClick={() => act("interrupt")}
+                >
+                  <Square />
+                </button>
+              ) : (
+                selected && (
+                  <button
+                    className="icon primary"
+                    title="Send message (Enter)"
+                    aria-label="Send message"
+                    disabled={busy || !draft.trim()}
+                  >
+                    <ArrowUp />
+                  </button>
+                )
+              )}
+            </div>
+            <small id="send-hint">
+              {!selected && !running && !checking && !connectionError && !deep
+                ? "Connect to choose a model and send your draft."
+                : "Enter to send / Shift+Enter for a new line"}
+            </small>
+          </form>
+        </>
+      )}
     </section>
   );
 }

@@ -112,7 +112,7 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 	s.gitBusy = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.gitBusy = false; s.dispatch(); s.mu.Unlock() }()
-	if s.db.QueryRow("SELECT path FROM workspaces WHERE id=?", r.PathValue("id")).Scan(&op.Directory) != nil || !s.valid(op.Directory) {
+	if s.db.QueryRow("SELECT path FROM workspaces WHERE id=? AND NOT EXISTS(SELECT 1 FROM developer_workspaces WHERE workspace=workspaces.id)", r.PathValue("id")).Scan(&op.Directory) != nil || !s.valid(op.Directory) {
 		fail(w, 404, "Choose a registered folder under the project root.")
 		return
 	}
