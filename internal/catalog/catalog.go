@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 	_ "modernc.org/sqlite"
 )
 
@@ -144,6 +145,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/git", jobs.git)
 	mux.HandleFunc("GET /api/v1/workspaces/{id}/openspec", jobs.openSpec)
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/openspec", jobs.openSpec)
+	mux.HandleFunc("GET /api/v1/workspaces/{id}/openspec/stages/{task}", jobs.stageStatus)
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
 			dbError(w)
@@ -243,6 +245,15 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		if err != nil {
 			dbError(w)
 			return
+		}
+		if cfg.Root != "" && jobs.run == nil && !jobs.gitBusy && len(jobs.queue) == 0 {
+			if info, err := os.Lstat(filepath.Join(path, ".git")); err == nil && info.IsDir() {
+				git := jobs.accounts.gitConfig()
+				current := git.Run(repository.Operation{Action: "status", Directory: path})
+				if current.Error == "" && current.Head != "" {
+					git.Run(repository.Operation{Action: "openspec-identity", Directory: path, Branch: current.Branch, Head: current.Head, Confirm: true})
+				}
+			}
 		}
 		respond(w, 201, workspace{id, path, input.Agent})
 	})

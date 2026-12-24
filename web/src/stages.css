@@ -1,0 +1,65 @@
+.workbench .stage-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 20px;
+}
+.stage-dialog label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.stage-dialog .stage-check {
+  display: flex;
+  align-items: center;
+}
+.stage-dialog .stage-check input {
+  width: auto;
+}
+.stage-dialog textarea {
+  min-height: 72px;
+}
+.stage-panel .stage-output {
+  min-width: 0;
+}
+.stage-panel pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24rem;
+  overflow: auto;
+}
+.stage-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.stage-panel summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  padding: 10px 0;
+}
+.repository-tabs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.repository-tabs [aria-current="page"] {
+  color: var(--accent);
+  border-bottom: 2px solid currentColor;
+  padding: 6px;
+}
+.stage-progress {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.stage-progress progress {
+  max-width: 110px;
+  accent-color: var(--accent);
+}
+@media (max-width: 680px) {
+  .stage-comparison {
+    grid-template-columns: 1fr;
+  }
+}

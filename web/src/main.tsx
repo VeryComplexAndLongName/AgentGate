@@ -541,7 +541,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
             <Resources report={report} error={healthError} />
           </main>
         ) : owner && page === "repository" && project && ready(report) ? (
-          <Project workspace={project} key={project.id} />
+          <Project workspace={project} key={project.id} report={report} />
         ) : owner && page === "install" ? (
           <Instruction />
         ) : owner && ["deploy", "edit", "connect"].includes(page) ? (

@@ -173,7 +173,7 @@ type workerRequest struct {
 func (cfg Config) Serve(in io.Reader, out io.Writer) error {
 	var r workerRequest
 	msg := "Invalid worker request."
-	if json.NewDecoder(io.LimitReader(in, 256<<10)).Decode(&r) == nil {
+	if json.NewDecoder(io.LimitReader(in, 2<<20)).Decode(&r) == nil {
 		cfg.Socket = ""
 		cfg = cfg.WithGitea(r.Gitea)
 		if r.Probe != nil {
@@ -228,6 +228,9 @@ func (cfg Config) local(r Request) error {
 			return errors.New("Gitea clone failed. Check the laptop relay, LAN connection, repository and read token.")
 		}
 		return errors.New("Clone failed. Check the repository URL, read token, server connectivity and disk space.")
+	}
+	if err := (checkout{ctx, cfg, dest}).setAuthor(); err != nil {
+		return err
 	}
 	keep = true
 	return nil

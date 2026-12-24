@@ -3,8 +3,31 @@ package repository
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestLocalAuthor(t *testing.T) {
+	g := checkout{ctx: t.Context(), path: t.TempDir()}
+	if _, err := g.git("init", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.git("config", "--local", "user.name", "Existing Author"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.setAuthor(); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.setAuthor(); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{"user.name": "Existing Author", "user.email": "agentgate@localhost"} {
+		got, err := g.git("config", "--local", "--get-all", key)
+		if err != nil || strings.TrimSpace(got) != want {
+			t.Fatal(key, got, err)
+		}
+	}
+}
 
 func TestProjectCheck(t *testing.T) {
 	g := checkout{ctx: t.Context(), path: t.TempDir()}

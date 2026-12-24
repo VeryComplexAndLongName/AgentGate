@@ -45,28 +45,57 @@ test("server layout, project checks and deployment review", async ({
     chats: [],
     codex: { account: { type: "chatgpt" }, models: [] },
     "workspaces/1/openspec": { project, branch: "main", head: "test" },
+    "workspaces/1/openspec/stages/12": {
+      status: "completed",
+      result: {
+        task: 12,
+        head: "test",
+        branch: "main",
+        notice: "Review the proposed plan",
+        preview: {
+          stage: "plan",
+          change: "test-plan",
+          edits: [
+            {
+              path: "openspec/changes/test-plan/tasks.md",
+              before: "Task",
+              after: "Revised task",
+            },
+          ],
+        },
+      },
+    },
   };
   await page.route("**/api/v1/**", (r) => {
     const key = new URL(r.request().url()).pathname.slice(8);
     if (key === "workspaces/1/openspec" && r.request().method() === "POST") {
-      if (r.request().postDataJSON().action === "plan") {
+      if (r.request().postDataJSON().action === "update") {
         expect(r.request().postDataJSON()).toEqual({
-          action: "plan",
+          action: "update",
           confirm: true,
           branch: "main",
           head: "test",
           agent: "deepseek",
           change: "test-plan",
           note: "Review the criteria",
+          reviewed: false,
+          paths: [],
         });
         return r.fulfill({
-          json: {
-            project,
-            branch: "main",
-            head: "test",
-            notice: "Review the proposed plan",
-          },
+          status: 202,
+          json: { task: 12, status: "running" },
         });
+      }
+      if (r.request().postDataJSON().action === "write") {
+        expect(r.request().postDataJSON()).toEqual({
+          action: "write",
+          confirm: true,
+          branch: "main",
+          head: "test",
+          reviewed: true,
+          task: 12,
+        });
+        return r.fulfill({ json: service[key] });
       }
       expect(r.request().postDataJSON()).toEqual({
         action: "init",
@@ -112,11 +141,20 @@ test("server layout, project checks and deployment review", async ({
   await page.screenshot({ path: test.info().outputPath("repository.png") });
   project.changes = ["test-plan"];
   await page.getByRole("button", { name: "Refresh project" }).click();
-  await page.getByLabel("Planning agent").selectOption("deepseek");
-  await page.getByLabel("Plan note").fill("Review the criteria");
-  page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Preview plan update" }).click();
+  await page.getByRole("button", { name: "Prepare run" }).click();
+  await page
+    .getByRole("combobox", { name: "Stage", exact: true })
+    .selectOption("update");
+  await page
+    .getByRole("combobox", { name: "Agent", exact: true })
+    .selectOption("deepseek");
+  await page.getByLabel("Stage note").fill("Review the criteria");
+  await page.getByRole("button", { name: "Run stage" }).click();
   await expect(page.getByText("Review the proposed plan")).toBeVisible();
+  await expect(page.getByText("Revised task")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Apply reviewed changes" }).click();
+  await expect(page.getByText("Applied to the working tree.")).toBeVisible();
   project.state = "invalid";
   await page.getByRole("button", { name: "Refresh project" }).click();
   await expect(page.getByText("Configuration check failed")).toBeVisible();

@@ -59,3 +59,21 @@ The service SHALL accept the Codex input message event during a planning turn an
 #### Scenario: Tool request
 - **WHEN** Codex starts a command in planning mode
 - **THEN** the service stops the turn and reports a failure
+
+### Requirement: Assisted stages and review
+AgentGate SHALL run selected Workbench stages with the chosen provider and require explicit owner approval for changes to the checkout.
+
+#### Scenario: Applying a preview
+- **WHEN** the owner approves a preview for an unchanged checkout
+- **THEN** only reviewed files are written
+
+#### Scenario: Stale preview
+- **WHEN** the branch, revision or affected contents have changed
+- **THEN** the worker refuses the write
+
+### Requirement: Local attribution
+New clones SHALL receive an initial repository-local identity.
+
+#### Scenario: Existing author
+- **WHEN** a checkout already has local author details
+- **THEN** the service preserves them

@@ -19,6 +19,8 @@ import (
 )
 
 type Operation struct {
+	PreviewID     int64    `json:"-"`
+	Stage         *Stage   `json:"stage,omitempty"`
 	Agent         string   `json:"-"`
 	Change        string   `json:"-"`
 	Note          string   `json:"-"`
@@ -50,6 +52,8 @@ type Remote struct {
 	Known  bool   `json:"known"`
 }
 type Result struct {
+	Preview  *Preview      `json:"preview,omitempty"`
+	Task     int64         `json:"task,omitempty"`
 	Project  *ProjectCheck `json:"project,omitempty"`
 	Branches []string      `json:"branches"`
 	Error    string        `json:"error,omitempty"`
@@ -239,7 +243,23 @@ func (cfg Config) runLocal(op Operation) Result {
 		if op.Action != "openspec-status" && (op.Head != state.Head || op.Branch != state.Branch) {
 			return failure("Branch or HEAD changed. Refresh the project first.")
 		}
-		result := g.workbench(op)
+		var result Result
+		switch op.Action {
+		case "openspec-identity":
+			if !op.Confirm {
+				return failure("Confirm the local Git identity.")
+			}
+			if err := g.setAuthor(); err != nil {
+				return failure(err.Error())
+			}
+			result = g.inspectProject()
+		case "openspec-status":
+			result = g.inspectProject()
+		case "openspec-write":
+			result = g.writeStage(op)
+		default:
+			result = g.workbench(op)
+		}
 		result.Head = state.Head
 		result.Branch = state.Branch
 		return result

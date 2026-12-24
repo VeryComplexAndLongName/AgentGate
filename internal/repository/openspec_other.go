@@ -8,6 +8,9 @@ import (
 	"io"
 )
 
+func RunStage(context.Context, Operation, Result, PlanAgent) Result {
+	return failure("Workbench requires Linux isolation.")
+}
 func PreviewPlan(context.Context, Operation, Result, PlanAgent) Result {
 	return failure("Workbench requires Linux isolation.")
 }

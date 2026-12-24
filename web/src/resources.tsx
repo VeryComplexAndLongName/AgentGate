@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Stages } from "./stages";
+import { GitButton } from "./git";
 import { RefreshCw, X } from "lucide-react";
 import { request, message, send, type Workspace } from "./api";
 import { useVisibleRefresh } from "./useVisibleRefresh";
@@ -241,21 +243,29 @@ type Check = {
   harness: boolean;
   author?: string;
   agents?: string[];
+  progress?: Record<string, { done: number; total: number; title: string }>;
 };
 type Result = {
   project: Check;
+  task?: number;
   branch: string;
   head: string;
   notice?: string;
   error?: string;
 };
-export function Project({ workspace: w }: { workspace: Workspace }) {
+export function Project({
+  workspace: w,
+  report,
+}: {
+  workspace: Workspace;
+  report?: Report;
+}) {
   const [result, setResult] = useState<Result>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [agent, setAgent] = useState("codex"),
     [change, setChange] = useState(""),
-    [note, setNote] = useState("");
+    [newChange, setNewChange] = useState(""),
+    [overview, setOverview] = useState(false);
   const path = "workspaces/" + w.id + "/openspec";
   const project = result?.project;
   async function refresh() {
@@ -273,7 +283,7 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
     60000,
   );
   const agents = project?.agents || [];
-  const provider = agents.includes(agent) ? agent : agents[0];
+
   const selected = project?.changes.includes(change)
     ? change
     : project?.changes[0];
@@ -287,15 +297,13 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
           " / " +
           result.branch +
           "\n" +
-          (action === "init"
-            ? "Create OpenSpec files in this checkout?"
-            : action === "plan"
-              ? "Send the planning documents and your note for " +
-                selected +
-                " to " +
-                provider +
-                " for a paid plan preview? The checkout stays read-only."
-              : "Run the isolated project check?"),
+          (action === "new"
+            ? "Create " + newChange + " in this checkout?"
+            : action === "init"
+              ? "Create OpenSpec files in this checkout?"
+              : action === "identity"
+                ? "Set missing local Git author fields to AgentGate Workbench and agentgate@localhost?"
+                : "Run the isolated project check?"),
       )
     )
       return;
@@ -303,14 +311,16 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
     try {
       const next = await send<Result>(path, {
         action,
-        ...(action === "plan"
-          ? { agent: provider, change: selected, note }
-          : {}),
+        ...(action === "new" ? { change: newChange } : {}),
         confirm: true,
         branch: result.branch,
         head: result.head,
       });
       setResult(next);
+      if (action === "new" && !next.error) {
+        setChange(newChange);
+        setNewChange("");
+      }
       setError(next.error || "");
     } catch (e) {
       setError(message(e));
@@ -339,7 +349,21 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
         <div className="stack">
           <section className="card">
             <div className="row">
-              <h2>OpenSpec</h2>
+              <div className="repository-tabs" aria-label="Repository sections">
+                <button
+                  onClick={() => setOverview(true)}
+                  aria-current={overview ? "page" : undefined}
+                >
+                  Overview
+                </button>
+                <GitButton workspace={w} />
+                <button
+                  onClick={() => setOverview(false)}
+                  aria-current={!overview ? "page" : undefined}
+                >
+                  OpenSpec
+                </button>
+              </div>
               <button
                 className="icon"
                 aria-label="Refresh project"
@@ -350,14 +374,22 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
                 <RefreshCw />
               </button>
             </div>
-            <code>{w.path}</code>
+            {overview && (
+              <>
+                <code>{w.path}</code>
+                <p>Branch {result?.branch}</p>
+                <p>Revision {result?.head}</p>
+                <p>Active changes {project?.changes.length}</p>
+                <a href={"#chat/new-" + w.id}>Open in chat</a>
+              </>
+            )}
           </section>
           {error && (
             <Notice id="AG-OSP-002" title="Diagnostics">
               {error}
             </Notice>
           )}
-          {!project ? (
+          {overview ? null : !project ? (
             <p>Checking project...</p>
           ) : project.state === "missing" ? (
             <Notice id="AG-OSP-001" title="OpenSpec has not been initialized">
@@ -382,13 +414,52 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
           )}
           {busy && <p role="status">Running project check...</p>}
           {result?.notice && <pre>{result.notice}</pre>}
-          {project?.state === "ready" && (
+          {!overview && project?.state === "ready" && (
             <section className="card">
               <h2>Active changes</h2>
+              <div className="row">
+                <input
+                  aria-label="New change name"
+                  placeholder="change-name"
+                  value={newChange}
+                  onChange={(e) => setNewChange(e.target.value)}
+                  maxLength={119}
+                />
+                <button
+                  disabled={
+                    busy ||
+                    !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(newChange) ||
+                    newChange === "archive"
+                  }
+                  onClick={() => execute("new")}
+                >
+                  New change
+                </button>
+              </div>
               {project.changes.length ? (
                 project.changes.map((c) => (
                   <div className="row line" key={c}>
-                    <code>{c}</code>
+                    <div>
+                      <strong>{project.progress?.[c]?.title || c}</strong>
+                      <code>{c}</code>
+                      {!!project.progress?.[c]?.total && (
+                        <div className="stage-progress">
+                          <progress
+                            value={project.progress[c].done}
+                            max={project.progress[c].total}
+                            aria-label={"Tasks for " + c}
+                          />
+                          {project.progress[c].done} /{" "}
+                          {project.progress[c].total} tasks
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      aria-pressed={selected === c}
+                      onClick={() => setChange(c)}
+                    >
+                      {selected === c ? "Selected" : "Select"}
+                    </button>
                     <a className="link" href={"#chat/new-" + w.id}>
                       Open in chat
                     </a>
@@ -404,76 +475,64 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
           <section className="card">
             <h2>Repository</h2>
             <code>{w.path}</code>
+            <p>Server 127.0.0.1</p>
             <p>Branch {result?.branch}</p>
+            <p>
+              OpenSpec{" "}
+              {project?.state === "ready"
+                ? "Detected"
+                : project?.state === "missing"
+                  ? "No project"
+                  : "Check configuration"}
+            </p>
+            <p>
+              Workbench CLI{" "}
+              {report?.tools["Workbench CLI"] ? "Available" : "Unavailable"}
+            </p>
             <p>Git author {project?.author || "Not configured"}</p>
+            {project?.state === "ready" && !project.author && (
+              <button disabled={busy} onClick={() => execute("identity")}>
+                Set local Git author
+              </button>
+            )}
+            <p>
+              Agent execution{" "}
+              {agents.length
+                ? agents
+                    .map((a) => (a === "codex" ? "Codex" : "DeepSeek"))
+                    .join(", ")
+                : "Unavailable"}
+            </p>
             <p>
               {project?.harness ? "Harness detected" : "No harness detected"}
             </p>
           </section>
           <section className="card">
             <h2>Worker access</h2>
-            <p>Isolated project mount /project</p>
+            <p>
+              Managed root <code>{report?.root || "Unavailable"}</code>
+            </p>
+            <p>
+              Checkout <code>{w.path}</code>
+            </p>
+            <p>Isolated project snapshot /project</p>
             <p>Sibling projects and host credentials are outside the worker.</p>
           </section>
+          {project?.state === "ready" && result && !overview && (
+            <Stages
+              path={path}
+              change={selected || ""}
+              agents={agents}
+              author={project.author}
+              branch={result.branch}
+              head={result.head}
+              latest={result.task}
+              refresh={refresh}
+              onError={setError}
+            />
+          )}
           <section className="card">
-            <h2>Workbench</h2>
-            {project?.state === "ready" && selected && (
-              <div className="stack">
-                <label>
-                  Change
-                  <select
-                    value={selected}
-                    disabled={busy}
-                    onChange={(e) => setChange(e.target.value)}
-                  >
-                    {project.changes.map((name) => (
-                      <option key={name}>{name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Planning agent
-                  <select
-                    value={provider || ""}
-                    disabled={busy || !provider}
-                    onChange={(e) => setAgent(e.target.value)}
-                  >
-                    {!provider && <option value="">No configured agent</option>}
-                    {agents.includes("codex") && (
-                      <option value="codex">Codex</option>
-                    )}
-                    {agents.includes("deepseek") && (
-                      <option value="deepseek">DeepSeek</option>
-                    )}
-                  </select>
-                </label>
-                <label>
-                  Plan note
-                  <textarea
-                    value={note}
-                    maxLength={4000}
-                    disabled={busy}
-                    onChange={(e) => setNote(e.target.value)}
-                  />
-                </label>
-                {!provider && <a href="#agents">Configure a planning agent</a>}
-                {!project.author && (
-                  <p>Set the local Git name and email first.</p>
-                )}
-                <button
-                  disabled={
-                    busy ||
-                    !provider ||
-                    !project.author ||
-                    !note.trim() ||
-                    new TextEncoder().encode(note).length > 4000
-                  }
-                  onClick={() => execute("plan")}
-                >
-                  Preview plan update
-                </button>
-              </div>
-            )}
+            <h2>Project checks</h2>
             <button
               disabled={busy || project?.state !== "ready"}
               onClick={() => execute("diagnose")}
@@ -482,12 +541,9 @@ export function Project({ workspace: w }: { workspace: Workspace }) {
             </button>
             {project?.harness && (
               <button disabled={busy} onClick={() => execute("prepare")}>
-                Prepare run
+                Show stages
               </button>
             )}
-            <a href="#tasks" className="link">
-              Server tasks
-            </a>
           </section>
         </div>
       </div>
