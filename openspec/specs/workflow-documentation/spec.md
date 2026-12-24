@@ -25,3 +25,12 @@ The README SHALL state the author's recommendation alongside the regional access
 
 - **WHEN** a reader consults the remote access warning
 - **THEN** it explicitly says the author does not recommend using a VM to bypass regional restrictions.
+
+### Requirement: A concise overview links to details
+
+The README SHALL open with a short list of benefits linked to their explanations before installation.
+
+#### Scenario: A reader scans the introduction
+
+- **WHEN** a reader opens the README
+- **THEN** the overview identifies self-hosting, device switching, agent selection, task tracking and Git review and links to the corresponding guides.

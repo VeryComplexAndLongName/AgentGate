@@ -1,26 +1,48 @@
 # AgentGate Workbench
 
-**Start a coding task on your laptop. Switch it off. Check progress on your phone.**
+**AgentGate runs coding agents on your own server. You work from a browser.**
 
-AgentGate Workbench lets you move long-running development work to a server you control. Ask an agent to refactor a module and run the test suite. Once the server accepts the task, you can close the browser or turn off your computer. Sign in to the same server with the same account on your phone to see the conversation, inspect changes, read test results or answer a request for approval.
+- [Start on your laptop, finish on your phone](docs/workflows.md#switch-between-devices). Your server keeps working after you shut down your laptop.
+- [Use your own infrastructure](docs/workflows.md#remote-development-on-a-private-vm). Your server stores the project and runs builds and tests.
+- [Choose Codex or DeepSeek](docs/workflows.md#workspaces-and-coding-agents). As owner, connect your account and pick a model.
+- [Track tasks](docs/workflows.md#tasks-and-queue). See what's queued, what's running and how each run ended.
+- [Review and publish changes](docs/workflows.md#git-review-and-ci). Inspect diffs, commit selected files and check CI.
 
-The server must stay online. If the agent needs your decision, it can wait for you. A server restart interrupts active work.
-
-## What can I do with AgentGate?
-
-- **Run a long task on a private VM.** Connect over SSH and choose a frontier model available to your account. Codex or DeepSeek works on the server checkout while your computer is off. [Remote setup and diagram](docs/workflows.md#remote-development-on-a-private-vm)
-- **Track every launch.** Open **Tasks** to inspect the queue, start and finish times, model, effort and result. Stop your own tasks from any signed-in device. The owner can stop any coding turn. [Tasks and queue](docs/workflows.md#tasks-and-queue)
-- **Develop from a specification.** Use OpenSpec in the repository to plan and validate a change. Run OpenSpec Workbench separately for that checkout, then use AgentGate to review the code and publish the branch. [OpenSpec workflow](docs/workflows.md#develop-from-an-openspec-change)
-- **Take a change through review.** Clone a GitHub, GitLab.com or Gitea repository, inspect diffs, commit selected files and push. Ask either agent to open a PR or MR, inspect CI and request a merge. [Git and review](docs/git.md#git-from-chat)
-- **Manage access.** The first account created with the setup code becomes the sole administrator (**Owner**). Only the owner can manage users. Developers work in private folders with personal DeepSeek keys. Viewers can inspect the project catalog and agent availability. [Access and recovery](docs/workflows.md#owner-and-viewer-access)
-
-**Remote access risk.** SSH forwarding requires no VPN. Check whether the provider permits use from both your location and the VM's location. Using a VM to bypass regional restrictions may violate the provider's terms. OpenAI warns that access from an unsupported country or territory may lead to account suspension or blocking. The provider may be able to identify remote operation. **The author does not recommend using a VM to bypass regional restrictions.** Use this setup at your own risk and only where permitted. [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) | [Supported countries and territories](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)
-
-[Feature guide](docs/workflows.md) | [Linux and SSH setup](docs/linux.md) | [Security](SECURITY.md) | [Design prototype and release differences](docs/workflows.md#design-prototype)
+[Install on Linux](docs/linux.md#server-package) | [Try it locally](#build-and-run) | [Feature guide](docs/workflows.md)
 
 ![AgentGate - Git branches passing through two blue arches](docs/agentgate-cover.jpg)
 
-**Private server preview.** One owner can use Codex via ChatGPT sign-in. Optional [DeepSeek setup](docs/linux.md#deepseek-coding-worker) uses a separately billed API key. Developers need the isolated Linux runtime. Viewers have read-only catalog access. Claude Code is discoverable only. Keep the listener private. See [Linux and SSH setup](docs/linux.md) and [security](SECURITY.md).
+## From laptop to phone
+
+Ask an agent to refactor a module and run the test suite. Once the server accepts the task, you can turn off your laptop. Keep the server online. A restart interrupts active work.
+
+On your phone, connect to the same server over SSH and sign in with the same AgentGate account. Open **Chat** to inspect changes, read the results or answer an approval request. The agent can wait for your decision.
+
+## What runs where
+
+AgentGate ships as one server binary with the web interface built in. You manage the accounts and keep the checkout, conversations and task history on your machine. Keep the listener private and use [SSH forwarding](docs/linux.md#installation) for remote access.
+
+The agent runs on your server and sends requests to its model provider. These can include prompts, source code and command output. See [security and limitations](SECURITY.md).
+
+## Who can use it
+
+This private server preview has three [roles](docs/workflows.md#owner-and-viewer-access).
+
+- **Owner** manages users, connects Codex with ChatGPT or [DeepSeek](docs/linux.md#deepseek-coding-worker) with a separately billed API key, and can stop any coding task.
+- **Developer** works in a private project folder with a personal DeepSeek key. This role requires the [isolated Linux runtime](docs/linux.md#deepseek-coding-worker). The owner can read conversations. Only the person who started a conversation can continue it or approve requests.
+- **Viewer** can browse the owner's project catalog and see which agents are available.
+
+AgentGate can detect Claude Code. Coding tasks use Codex or DeepSeek. The [design prototype](docs/workflows.md#design-prototype) explores additional features.
+
+## Working with a project
+
+- **Tasks** shows the queue, start and finish times, model and result. The server runs one coding turn at a time and rotates between accounts with work waiting. You can stop your own tasks from any signed-in device.
+- **Git** lets the owner review diffs, select files to commit and push a branch. Ask the agent to [open a pull request and check CI](docs/git.md#pull-requests-and-ci-from-chat) on a configured remote.
+- **OpenSpec** is optional. [Plan a change in OpenSpec Workbench](docs/workflows.md#develop-from-an-openspec-change), then use AgentGate to implement it in the same checkout.
+
+## Remote access and provider rules
+
+**Remote access risk.** SSH forwarding requires no VPN. Check whether the provider permits use from both your location and the VM's location. Using a VM to bypass regional restrictions may violate the provider's terms. OpenAI warns that access from an unsupported country or territory may lead to account suspension or blocking. The provider may be able to identify remote operation. **The author does not recommend using a VM to bypass regional restrictions.** Use this setup at your own risk and only where permitted. [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) | [Supported countries and territories](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)
 
 ## Build and run
 
@@ -41,17 +63,12 @@ chmod 700 "$HOME/.local/share/agentgate"
 ./bin/agentgate -root "$HOME/projects" -data "$HOME/.local/share/agentgate"
 ```
 
-Open [the workbench](http://127.0.0.1:8787). Without `-root` coding is disabled. The default data location is AgentGate under the OS user configuration directory. The listener accepts only the configured loopback address and port.
+Open [AgentGate](http://127.0.0.1:8787). The listener accepts connections only on the configured loopback address and port. Without `-root`, coding is disabled. If you omit `-data`, AgentGate uses the OS user configuration directory.
 
-1. Use the private setup-code file under the data directory once to create an owner. Choose a username and a password of at least 12 characters.
-2. For Codex, open **Agents** and select **Sign in with ChatGPT**. Enter the displayed code at the official OpenAI page. Your plan and limits apply. Use the same owner login on each device.
-3. In **Workspaces** select **Clone repository**. Paste a GitHub, GitLab.com or configured Gitea URL or choose a provider and enter owner/repository. Set an optional folder name. Use **Settings / Credentials** to save an account per provider for clone, pull and push. Alternatively, expand **Private repository** for a one-time token. The server registers the checkout for Codex. Use **Add workspace** for an existing directory. See [Git and LAN setup](docs/git.md).
-4. Open **Chat** for the project. Choose the agent, model and effort. For DeepSeek, save your API key under **Settings / Credentials** first. Start a new conversation to switch providers. You can also sign in directly from the composer and keep your draft. If device codes are disabled, enable them under ChatGPT Settings / Security, cancel the pending code and request a new one. Press Enter to send, Shift+Enter for another line. Use the stop button to interrupt. The server runs one turn at a time and queues additional conversations.
-5. On another device, sign in to the same server and open **Chat**. Select the conversation to see the result or a pending request. [What syncs across devices](docs/workflows.md#switch-between-devices). A server restart interrupts work. Check files before continuing. Forgetting a workspace deletes its AgentGate chats and leaves project files and the CLI's own history intact.
-
-## Git from the browser
-
-Choose **Git** beside a workspace or in the chat header after the agent stops. Inspect file diffs, choose whole files and enter the author name, email and commit message. **Branches** creates or switches local branches. **Sync** lets you select or add a remote and pull or push the current branch. Confirm the destination before sending any commits. See [Git access and limitations](docs/git.md).
+1. **Create the owner.** Use the private setup-code file in the data directory once. Choose a username and a password of at least 12 characters.
+2. **Connect an agent.** In **Agents**, choose **Sign in with ChatGPT** and complete the sign-in on the official OpenAI page. Your plan and limits apply. For DeepSeek, [install the worker](docs/linux.md#deepseek-coding-worker) and save your key under **Settings / Credentials**.
+3. **Choose a project.** In **Workspaces**, select **Add workspace** for an existing checkout or **Clone repository** for GitHub, GitLab.com or configured Gitea. See [private repositories and saved credentials](docs/git.md#direct-connections).
+4. **Send a task.** Open **Chat**, choose the agent, model and effort, and press Enter to send. Start a new conversation to switch providers. See [chat, approvals and recovery](docs/workflows.md#chat-approvals-and-recovery).
 
 ## Development
 
