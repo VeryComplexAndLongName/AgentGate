@@ -103,7 +103,7 @@ func (s *chats) git(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &op) {
 		return
 	}
-	if strings.HasPrefix(op.Action, "openspec-") {
+	if strings.HasPrefix(op.Action, "openspec-") || op.Stage != nil {
 		fail(w, 400, "Unknown Git action.")
 		return
 	}
@@ -120,7 +120,9 @@ func (s *chats) openSpec(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		var in struct {
 			Action, Branch, Head, Agent, Change, Note string
-			Confirm                                   bool
+			Confirm, Reviewed                         bool
+			Paths                                     []string
+			Task                                      int64
 		}
 		if !decode(w, r, &in) {
 			return
@@ -131,7 +133,28 @@ func (s *chats) openSpec(w http.ResponseWriter, r *http.Request) {
 				fail(w, 400, "Select an agent, an active change and a note of up to 4000 bytes.")
 				return
 			}
-		case "init", "validate", "diagnose", "prepare":
+		case "propose", "update", "review", "apply", "verify", "archive":
+			requiresReview := in.Action == "apply" || in.Action == "archive"
+			requiresPaths := in.Action == "apply" || in.Action == "verify"
+			agentOK := in.Agent == "codex" || in.Agent == "deepseek"
+			if in.Action == "archive" {
+				agentOK = in.Agent == ""
+			}
+			if !repository.ValidName(in.Change) || len(in.Note) > 4000 || strings.ContainsRune(in.Note, 0) || len(in.Paths) > 12 || !agentOK || (requiresReview && !in.Reviewed) || (requiresPaths && len(in.Paths) == 0) || (!requiresPaths && len(in.Paths) != 0) {
+				fail(w, 400, "Check the stage, agent, files and review confirmation.")
+				return
+			}
+		case "write":
+			if in.Task < 1 || !in.Reviewed {
+				fail(w, 400, "Approve the preview before applying.")
+				return
+			}
+		case "new":
+			if !repository.ValidName(in.Change) || in.Change == "archive" {
+				fail(w, 400, "Choose a new change name.")
+				return
+			}
+		case "init", "validate", "diagnose", "prepare", "identity":
 		default:
 			fail(w, 400, "Unknown Workbench action.")
 			return
@@ -141,6 +164,19 @@ func (s *chats) openSpec(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		op = repository.Operation{Action: "openspec-" + in.Action, Head: in.Head, Branch: in.Branch, Confirm: true, Agent: in.Agent, Change: in.Change, Note: in.Note}
+		switch in.Action {
+		case "propose", "update", "review", "apply", "verify", "archive":
+			kind := in.Action
+			if kind == "update" {
+				kind = "plan"
+			}
+			op.Stage = &repository.Stage{Kind: kind, Change: in.Change, Paths: in.Paths, Head: in.Head}
+			op.Action = "openspec-stage"
+		case "new":
+			op.Name = in.Change
+		case "write":
+			op.PreviewID = in.Task
+		}
 	}
 	s.runProjectOperation(w, r, op)
 }
@@ -163,7 +199,7 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 	if strings.HasPrefix(op.Action, "openspec-") {
 		op.CodexReady, op.DeepSeekReady = s.planProviders()
 	}
-	if op.Action == "openspec-plan" {
+	if op.Action == "openspec-plan" || op.Action == "openspec-stage" {
 		if (op.Agent == "codex" && !op.CodexReady) || (op.Agent == "deepseek" && !op.DeepSeekReady) {
 			fail(w, 409, "Check the selected agent in Settings.")
 			return
@@ -177,6 +213,16 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 			return
 		}
 	}
+	if op.Action == "openspec-stage" {
+		s.launchStage(w, r, op, cfg)
+		return
+	}
+	if op.Action == "openspec-write" {
+		if s.approveStage(r, &op, op.PreviewID) != nil {
+			fail(w, 409, "This preview was already applied.")
+			return
+		}
+	}
 	if op.Action == "pull" || op.Action == "push" {
 		transfer := repository.Request{Source: op.URL, Username: op.Username, Token: op.Token}
 		if err := s.accounts.apply(cfg, &transfer); err != nil {
@@ -187,7 +233,7 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 	}
 	var id int64
 	switch op.Action {
-	case "commit", "switch", "branch", "addRemote", "pull", "push", "openspec-init", "openspec-validate", "openspec-diagnose", "openspec-prepare", "openspec-plan":
+	case "commit", "switch", "branch", "addRemote", "pull", "push", "openspec-init", "openspec-validate", "openspec-diagnose", "openspec-prepare", "openspec-plan", "openspec-write", "openspec-identity", "openspec-new":
 		owner, err := s.auth.current(r)
 		if err != nil {
 			fail(w, 401, "Sign in to continue.")
@@ -199,8 +245,10 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 			kind = "openspec"
 		}
 		action := strings.TrimPrefix(op.Action, "openspec-")
-		if op.Action == "openspec-plan" {
+		if op.Action == "openspec-plan" || op.Action == "openspec-new" {
 			action += " " + op.Change
+		} else if op.Action == "openspec-write" {
+			action += " " + op.Stage.Change
 		}
 		id, err = insertTask(s.db, owner.ID, task{Workspace: workspace, Project: filepath.Base(op.Directory), Kind: kind, Model: op.Agent, Branch: op.Branch, Action: action, Status: "running"})
 		if err != nil {
@@ -215,6 +263,12 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 	} else {
 		result = cfg.Run(op)
 	}
+	if op.Action == "openspec-write" && result.Error == "" {
+		if _, err := s.db.Exec("UPDATE workbench_stages SET used=1 WHERE task=?", op.PreviewID); err != nil {
+			dbError(w)
+			return
+		}
+	}
 	if id != 0 {
 		if result.Branch == "" {
 			result.Branch = op.Branch
@@ -227,6 +281,9 @@ func (s *chats) runProjectOperation(w http.ResponseWriter, r *http.Request, op r
 			dbError(w)
 			return
 		}
+	}
+	if op.Action == "openspec-status" && result.Project != nil {
+		s.db.QueryRow(`SELECT t.id FROM tasks t JOIN workbench_stages p ON p.task=t.id WHERE t.actor=? AND t.workspace=? AND t.branch=? AND p.used=0 AND t.status='completed' ORDER BY t.id DESC LIMIT 1`, actor(r).ID, r.PathValue("id"), result.Branch).Scan(&result.Task)
 	}
 	if result.Project != nil {
 		result.Project.Agents = []string{}

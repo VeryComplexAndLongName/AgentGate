@@ -1,7 +1,10 @@
 package repository
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -32,6 +35,14 @@ func (g checkout) workbench(op Operation) Result {
 	case "init":
 		args = []string{"init", "--tools", "none", "--language", "en", "--no-animation"}
 		mount = "--bind"
+	case "new":
+		if !regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`).MatchString(op.Name) || !ValidName(op.Name) || op.Name == "archive" {
+			return failure("Choose a lowercase change name with hyphens.")
+		}
+		if _, err := os.Lstat(filepath.Join(g.path, "openspec", "changes", op.Name)); !os.IsNotExist(err) {
+			return failure("This change already exists.")
+		}
+		args = []string{"new", "change", op.Name, "--schema", "spec-driven"}
 	case "validate":
 	case "diagnose":
 		bin = runtimeRoot + "openspec-ui-cli"
@@ -47,6 +58,9 @@ func (g checkout) workbench(op Operation) Result {
 		"--ro-bind", "/opt/agentgate/node", "/opt/agentgate/node", "--ro-bind", "/opt/agentgate/workbench", "/opt/agentgate/workbench",
 		mount, g.path, "/project", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/home", "--chdir", "/project",
 		"--setenv", "PATH", "/opt/agentgate/node/bin:" + runtimeRoot + ":/usr/bin", "--setenv", "HOME", "/home", "--setenv", "NO_COLOR", "1", "--setenv", "OPENSPEC_TELEMETRY", "0", bin}
+	if action == "new" {
+		flags = append(flags[:len(flags)-1], "--bind", filepath.Join(g.path, "openspec", "changes"), "/project/openspec/changes", bin)
+	}
 	if action == "diagnose" {
 		flags = append(flags[:len(flags)-1], planAdapters(op.CodexReady, op.DeepSeekReady)...)
 		flags = append(flags, "--setenv", "PATH", "/agents:/opt/agentgate/node/bin:"+runtimeRoot+":/usr/bin", bin)

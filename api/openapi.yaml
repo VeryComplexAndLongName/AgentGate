@@ -74,17 +74,81 @@ paths:
               required: [action, branch, head, confirm]
               additionalProperties: false
               properties:
-                action: { enum: [init, validate, diagnose, prepare, plan] }
+                action: { enum: [init, validate, diagnose, prepare, plan, identity, new, propose, review, update, apply, verify, archive, write] }
+                reviewed: { type: boolean }
+                paths: { type: array, maxItems: 12, items: { type: string } }
+                task: { type: integer, minimum: 1 }
                 agent: { enum: [codex, deepseek] }
                 change: { type: string }
-                note: { type: string, minLength: 1, maxLength: 4000, description: Up to 4000 UTF-8 bytes. }
+                note: { type: string, maxLength: 4000, description: Up to 4000 UTF-8 bytes. }
                 branch: { type: string }
                 head: { type: string }
                 confirm: { const: true }
-              if: { properties: { action: { const: plan } } }
-              then: { required: [agent, change, note] }
+              allOf:
+                - if: { properties: { action: { const: plan } } }
+                  then: { required: [agent, change, note] }
+                - if: { properties: { action: { enum: [propose, review, update, apply, verify] } } }
+                  then: { required: [agent, change] }
+                - if: { properties: { action: { enum: [apply, archive, write] } } }
+                  then: { required: [reviewed], properties: { reviewed: { const: true } } }
+                - if: { properties: { action: { const: write } } }
+                  then: { required: [task] }
+                - if: { properties: { action: { enum: [archive, new] } } }
+                  then: { required: [change] }
+                - if: { properties: { action: { enum: [apply, verify] } } }
+                  then: { required: [paths], properties: { paths: { minItems: 1 } } }
       responses:
         "200": { $ref: "#/components/responses/ProjectCheck" }
+        "202":
+          description: A stage is running in the background.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [task, status]
+                properties:
+                  task: { type: integer }
+                  status: { const: running }
+        default: { $ref: "#/components/responses/Error" }
+  /workspaces/{id}/openspec/stages/{task}:
+    get:
+      operationId: stageStatus
+      description: Owner only. Get a stage report and the exact files awaiting approval.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: task, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: Current status and optional report.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { enum: [running, completed, failed, interrupted] }
+                  result:
+                    type: object
+                    properties:
+                      task: { type: integer }
+                      head: { type: string }
+                      branch: { type: string }
+                      error: { type: string }
+                      notice: { type: string }
+                      preview:
+                        type: object
+                        properties:
+                          stage: { type: string }
+                          change: { type: string }
+                          applied: { type: boolean }
+                          edits:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                path: { type: string }
+                                before: { type: [string, "null"] }
+                                after: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
   /agents:
     get:
@@ -1259,6 +1323,7 @@ components:
         workspace: { type: integer, minimum: 1 }
         chat: { type: integer, minimum: 1 }
         kind: { enum: [codex, deepseek, git, openspec] }
+        stoppable: { type: boolean }
         action: { type: string }
         model: { type: string }
         effort: { type: string }
@@ -1496,6 +1561,7 @@ components:
             properties:
               head: { type: string }
               branch: { type: string }
+              task: { type: integer }
               notice: { type: string }
               error: { type: string }
               project:
@@ -1505,6 +1571,7 @@ components:
                   state: { enum: [missing, invalid, ready] }
                   harness: { type: boolean }
                   author: { type: string }
+                  progress: { type: object, additionalProperties: { type: object, properties: { done: { type: integer }, total: { type: integer }, title: { type: string } } } }
                   agents: { type: array, items: { enum: [codex, deepseek] } }
                   changes: { type: array, items: { type: string } }
     Error:
