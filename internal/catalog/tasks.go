@@ -45,6 +45,10 @@ func initializeTasks(db *sql.DB) error {
  model TEXT NOT NULL, effort TEXT NOT NULL, branch TEXT NOT NULL,
  status TEXT NOT NULL, submitted INTEGER NOT NULL, started INTEGER NOT NULL, finished INTEGER NOT NULL
  );
+ CREATE TABLE IF NOT EXISTS workbench_stages(
+ task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+ result BLOB NOT NULL, changes BLOB NOT NULL, used INTEGER NOT NULL DEFAULT 0
+ );
  CREATE INDEX IF NOT EXISTS task_chat ON tasks(chat);
  CREATE INDEX IF NOT EXISTS task_workspace ON tasks(workspace);
  CREATE INDEX IF NOT EXISTS task_status ON tasks(status,id);
@@ -76,6 +80,7 @@ type task struct {
 	Started   int64  `json:"started,omitempty"`
 	Finished  int64  `json:"finished,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	Stoppable bool   `json:"stoppable,omitempty"`
 }
 
 type taskWriter interface {
@@ -143,6 +148,7 @@ func (s *chats) tasks(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	for i := range items {
 		t := &items[i]
+		t.Stoppable = s.run != nil && t.ID == s.run.taskID && t.Status == "running"
 		if t.Status == "queued" {
 			t.Reason = s.waitReason(t.ID)
 		}

@@ -2,8 +2,12 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -25,12 +29,72 @@ func WorkbenchTools() map[string]bool {
 
 type PlanAgent func(context.Context, string) (string, error)
 
+type Progress struct {
+	Done  int    `json:"done"`
+	Total int    `json:"total"`
+	Title string `json:"title"`
+}
 type ProjectCheck struct {
-	State   string   `json:"state"`
-	Changes []string `json:"changes"`
-	Agents  []string `json:"agents,omitempty"`
-	Author  string   `json:"author,omitempty"`
-	Harness bool     `json:"harness"`
+	Progress map[string]Progress `json:"progress,omitempty"`
+	State    string              `json:"state"`
+	Changes  []string            `json:"changes"`
+	Agents   []string            `json:"agents,omitempty"`
+	Author   string              `json:"author,omitempty"`
+	Harness  bool                `json:"harness"`
+}
+
+var taskLine = regexp.MustCompile(`(?m)^\s*[-*] \[([ xX])\] `)
+
+func changeProgress(path string) Progress {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return Progress{}
+	}
+	defer root.Close()
+	read := func(name string) string {
+		info, err := root.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			return ""
+		}
+		f, err := root.Open(name)
+		if err != nil {
+			return ""
+		}
+		defer f.Close()
+		data, _ := io.ReadAll(io.LimitReader(f, 128<<10))
+		return string(data)
+	}
+	var p Progress
+	for _, match := range taskLine.FindAllStringSubmatch(read("tasks.md"), -1) {
+		p.Total++
+		if match[1] != " " {
+			p.Done++
+		}
+	}
+	for _, line := range strings.Split(read("proposal.md"), "\n") {
+		if strings.HasPrefix(line, "# ") {
+			p.Title = strings.TrimSpace(line[2:])
+			break
+		}
+	}
+	return p
+}
+
+func (g checkout) setAuthor() error {
+	for _, entry := range [][2]string{{"user.name", "AgentGate Workbench"}, {"user.email", "agentgate@localhost"}} {
+		if _, err := g.git("config", "--local", "--get", entry[0]); err == nil {
+			continue
+		} else {
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+				return errors.New("Cannot inspect the local Git author.")
+			}
+		}
+		if _, err := g.git("config", "--local", entry[0], entry[1]); err != nil {
+			return errors.New("Cannot configure the local Git author.")
+		}
+	}
+	return nil
 }
 
 // Only examine direct children of the verified checkout. Never execute a
@@ -70,6 +134,10 @@ func (g checkout) inspectProject() Result {
 	for _, entry := range entries {
 		if entry.IsDir() && entry.Name() != "archive" && !strings.HasPrefix(entry.Name(), ".") && ValidName(entry.Name()) {
 			check.Changes = append(check.Changes, entry.Name())
+			if check.Progress == nil {
+				check.Progress = map[string]Progress{}
+			}
+			check.Progress[entry.Name()] = changeProgress(filepath.Join(root, "changes", entry.Name()))
 		}
 	}
 	sort.Strings(check.Changes)

@@ -19,6 +19,8 @@ type Task = {
   kind: "codex" | "deepseek" | "git" | "openspec";
   action: string;
   chat?: number;
+  stoppable?: boolean;
+  workspace?: number;
   model?: string;
   effort?: string;
   branch?: string;
@@ -116,6 +118,16 @@ function TaskRow({
         {labels[task.status]}
       </span>
       <div className="task-actions">
+        {task.kind === "openspec" && task.workspace && (
+          <a
+            className="icon"
+            title="Open project"
+            aria-label={"Open project for task " + task.id}
+            href={"#repository/" + task.workspace}
+          >
+            <ListChecks />
+          </a>
+        )}
         {task.chat && (
           <a
             className="icon"
@@ -126,7 +138,7 @@ function TaskRow({
             <MessageSquare />
           </a>
         )}
-        {active && task.chat && (
+        {active && (task.chat || task.stoppable) && (
           <button
             className="icon danger"
             title={stopLabel}

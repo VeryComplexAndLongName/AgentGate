@@ -69,6 +69,39 @@ func planAdapters(codex, deepseek bool) []string {
 	return flags
 }
 
+type stageReply struct {
+	answer string
+	err    error
+}
+
+func startBroker(ctx context.Context, socket string, agent PlanAgent, replies chan<- stageReply) (func(), error) {
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, err
+	}
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		stop := context.AfterFunc(ctx, func() { conn.Close() })
+		defer stop()
+		var prompt string
+		if json.NewDecoder(io.LimitReader(conn, planLimit)).Decode(&prompt) != nil || prompt == "" {
+			return
+		}
+		answer, err := agent(ctx, prompt)
+		if err != nil || strings.TrimSpace(answer) == "" || len(answer) > planLimit {
+			replies <- stageReply{err: err}
+			return
+		}
+		replies <- stageReply{answer: answer}
+		json.NewEncoder(conn).Encode(answer)
+	}()
+	return func() { listener.Close() }, nil
+}
+
 func PreviewPlan(ctx context.Context, op Operation, state Result, agent PlanAgent) Result {
 	if state.Error != "" {
 		return state
@@ -90,38 +123,16 @@ func PreviewPlan(ctx context.Context, op Operation, state Result, agent PlanAgen
 	}
 	defer os.RemoveAll(tmp)
 	socket := filepath.Join(tmp, "broker")
-	listener, err := net.Listen("unix", socket)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	replies := make(chan stageReply, 1)
+	closeBroker, err := startBroker(ctx, socket, func(ctx context.Context, prompt string) (string, error) {
+		return agent(ctx, prompt+"\n\nPlanning documents:\n"+docs)
+	}, replies)
 	if err != nil {
 		return failure("Cannot start the private plan broker.")
 	}
-	defer listener.Close()
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	type reply struct {
-		answer string
-		err    error
-	}
-	replies := make(chan reply, 1)
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		stop := context.AfterFunc(ctx, func() { conn.Close() })
-		defer stop()
-		var prompt string
-		if json.NewDecoder(io.LimitReader(conn, planLimit)).Decode(&prompt) != nil || prompt == "" {
-			return
-		}
-		answer, err := agent(ctx, prompt+"\n\nPlanning documents:\n"+docs)
-		if err != nil || strings.TrimSpace(answer) == "" || len(answer) > planLimit {
-			replies <- reply{err: err}
-			return
-		}
-		replies <- reply{answer: answer}
-		json.NewEncoder(conn).Encode(answer)
-	}()
+	defer closeBroker()
 	flags := []string{"--unshare-all", "--new-session", "--die-with-parent", "--cap-drop", "ALL", "--clearenv",
 		"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--ro-bind", "/opt/agentgate/node", "/opt/agentgate/node", "--ro-bind", "/opt/agentgate/workbench", "/opt/agentgate/workbench",
@@ -173,7 +184,7 @@ func PlanAdapter(in io.Reader, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	type object = map[string]any
 	const session = "plan"
-	options := []object{{"id": "mode", "name": "Mode", "type": "select", "currentValue": "workspace-write", "options": []object{{"value": "workspace-write", "name": "Plan preview"}}}}
+	options := []object{{"id": "mode", "name": "Mode", "type": "select", "currentValue": "read-only", "options": []object{{"value": "read-only", "name": "Read only"}, {"value": "workspace-write", "name": "Review edits"}}}}
 	for scan.Scan() {
 		var request struct {
 			ID     json.RawMessage
@@ -193,9 +204,10 @@ func PlanAdapter(in io.Reader, out io.Writer) error {
 		case "session/new":
 			result = object{"sessionId": session, "configOptions": options}
 		case "session/set_config_option":
-			if request.Params.SessionID != session || request.Params.ConfigID != "mode" || request.Params.Value != "workspace-write" {
+			if request.Params.SessionID != session || request.Params.ConfigID != "mode" || (request.Params.Value != "workspace-write" && request.Params.Value != "read-only") {
 				return errors.New("Unsupported option")
 			}
+			options[0]["currentValue"] = request.Params.Value
 			result = object{"configOptions": options}
 		case "session/prompt":
 			if request.Params.SessionID != session || len(request.Params.Prompt) != 1 || request.Params.Prompt[0].Type != "text" {
