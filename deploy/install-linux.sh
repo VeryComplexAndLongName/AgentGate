@@ -8,12 +8,16 @@ case "${1:---check}" in
 esac
 test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64 || { echo 'Requires Linux amd64.' >&2; exit 1; }
 sha256sum --check --quiet SHA256SUMS
+if [[ -f /opt/agentgate/agentgate ]]; then
+  echo 'AgentGate is already installed. Use the upgrade procedure in linux.md.'
+  exit 1
+fi
 for tool in systemctl useradd getent git bwrap install curl ss; do
   command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
 test -d /run/systemd/system || { echo 'Requires active systemd.' >&2; exit 1; }
 test -x /opt/agentgate/codex/bin-root/bin/codex || { echo 'Install the official Codex CLI first. See linux.md.' >&2; exit 1; }
-for path in /opt/agentgate/agentgate /srv/agentgate/projects /var/lib/agentgate /var/lib/agworker /etc/systemd/system/agentgate*; do
+for path in /srv/agentgate/projects /var/lib/agentgate /var/lib/agworker /etc/systemd/system/agentgate*; do
   if [[ -e "$path" || -L "$path" ]]; then
     echo "Existing installation or data at $path. See linux.md for upgrades." >&2
     exit 1
@@ -26,6 +30,8 @@ for account in agentgate agworker; do
   fi
 done
 if [[ -n "$(ss -H -ltn 'sport = :8787')" ]]; then echo 'Port 8787 is already in use.' >&2; exit 1; fi
+available_ram=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+if (( available_ram < 2560*1024 )); then echo 'Allow at least 2560 MiB of available RAM for Codex.' >&2; exit 1; fi
 for mount in /opt /var/lib /srv; do
   available=$(df -Pk "$mount" | awk 'END {print $4}')
   if (( available < 1024*1024 )); then echo "Allow at least 1 GiB free under $mount." >&2; exit 1; fi

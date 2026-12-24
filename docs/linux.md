@@ -16,7 +16,11 @@ bash install-linux.sh --check
 sudo bash install-linux.sh --install
 ```
 
-The check verifies package files, platform, systemd, dependencies, the free port, service accounts and disk space. Installation creates the users and project root, installs services and checks health. It refuses to overwrite an existing deployment. If a step fails, inspect the partial state before retrying. Complete the private tunnel and enrollment steps below. For an existing installation, use [Maintenance](#maintenance) and preserve the original configuration.
+The check verifies package files, platform, systemd, dependencies, the free port, service accounts, available RAM and disk space. Installation creates the users and project root, installs services and checks health. It refuses to overwrite an existing deployment. If a step fails, inspect the partial state before retrying. Complete the private tunnel and enrollment steps below.
+
+### Upgrade an existing server
+
+Check **Tasks** for running or queued work. Wait for all jobs to finish. Follow [Maintenance](#maintenance) to stop the service and sockets, verify that workers exited and back up the existing installation. Verify the new package and its checksums. Compare the unit files with the installed configuration and retain local paths, worker settings and overrides. Replace the server binary as root, then restart the enabled sockets and service. Check the version and build in the header or at `/api/v1/health`. Keep the old binary and matching data backup until verification is complete.
 
 ## Installation
 
