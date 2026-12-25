@@ -18,9 +18,10 @@ import (
 )
 
 type workspace struct {
-	ID    int64  `json:"id"`
-	Path  string `json:"path"`
-	Agent string `json:"agent"`
+	ID            int64  `json:"id"`
+	Path          string `json:"path"`
+	Agent         string `json:"agent"`
+	EditorTrusted bool   `json:"editorTrusted"`
 }
 
 type agent struct {
@@ -140,6 +141,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	jobs.cloneRoutes(mux)
 	gateway := jobs.editorGateway(addr)
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/editor", gateway.issue)
+	mux.HandleFunc("PUT /api/v1/workspaces/{id}/editor/trust", gateway.trust)
 	mux.HandleFunc("GET /api/v1/resources", jobs.resources)
 	mux.HandleFunc("GET /api/v1/tasks", jobs.tasks)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/stop", jobs.stopTask)
@@ -173,7 +175,10 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	})
 	mux.HandleFunc("GET /api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
 		u := actor(r)
-		rows, err := db.QueryContext(r.Context(), `SELECT w.id,w.path,w.agent FROM workspaces w LEFT JOIN developer_workspaces d ON d.workspace=w.id WHERE coalesce(d.uid,0)=? ORDER BY w.id DESC`, u.privateID())
+		rows, err := db.QueryContext(r.Context(), `SELECT w.id,w.path,w.agent,coalesce(t.trusted,1)
+ FROM workspaces w LEFT JOIN developer_workspaces d ON d.workspace=w.id
+ LEFT JOIN editor_trust t ON t.workspace=w.id AND t.uid=?
+ WHERE coalesce(d.uid,0)=? ORDER BY w.id DESC`, u.ID, u.privateID())
 		if err != nil {
 			dbError(w)
 			return
@@ -182,7 +187,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 		list := []workspace{}
 		for rows.Next() {
 			var item workspace
-			if rows.Scan(&item.ID, &item.Path, &item.Agent) != nil {
+			if rows.Scan(&item.ID, &item.Path, &item.Agent, &item.EditorTrusted) != nil {
 				dbError(w)
 				return
 			}
@@ -257,7 +262,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 				}
 			}
 		}
-		respond(w, 201, workspace{id, path, input.Agent})
+		respond(w, 201, workspace{id, path, input.Agent, true})
 	})
 	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
 		jobs.mu.Lock()

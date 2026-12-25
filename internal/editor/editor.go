@@ -29,6 +29,11 @@ func Available() bool {
 	return true
 }
 
+type Project struct {
+	Folder  string
+	Trusted bool
+}
+
 type Worker struct {
 	Dial  func(context.Context) (net.Conn, error)
 	Close func()
@@ -37,10 +42,10 @@ type Worker struct {
 
 var ErrUnavailable = errors.New("The isolated editor is unavailable.")
 
-func Start(ctx context.Context, folder string, developer bool) (*Worker, error) {
+func Start(ctx context.Context, project Project, developer bool) (*Worker, error) {
 	role := "owner"
 	if developer {
 		role = "developer"
 	}
-	return start(ctx, socket(role), role, folder)
+	return start(ctx, socket(role), role, project)
 }

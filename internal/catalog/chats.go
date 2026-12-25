@@ -21,7 +21,7 @@ import (
 
 type Config struct {
 	editorReady                            func() bool
-	startEditor                            func(context.Context, string, bool) (*editor.Worker, error)
+	startEditor                            func(context.Context, editor.Project, bool) (*editor.Worker, error)
 	admission                              func(string, string) string
 	isolationReady                         func() bool
 	Git                                    repository.Config

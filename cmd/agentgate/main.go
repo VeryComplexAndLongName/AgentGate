@@ -43,8 +43,15 @@ func main() {
 	worker := flag.Bool("git-worker", false, "serve one clone request on stdio")
 	version := flag.Bool("version", false, "print server version and build")
 	developerWorker := flag.Bool("developer-worker", false, "run the private isolated ACP bridge")
+	editorBridge := flag.Bool("editor-bridge", false, "run the private editor provider bridge")
 	editorWorker := flag.String("editor-worker", "", "serve a private owner or developer editor socket")
 	flag.Parse()
+	if *editorBridge {
+		if err := editor.Bridge(flag.Args()); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *editorWorker != "" {
 		if err := editor.Run(*editorWorker, *rootDir); err != nil {
 			log.Fatal(err)
