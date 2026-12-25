@@ -1,3 +1,4 @@
+import { EditorButton } from "./editor";
 import { Settings } from "./settings";
 import { GitButton } from "./git";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -53,6 +54,7 @@ import { Help } from "./help";
 import "./workbench.css";
 type Agent = { id: string; name: string; available: boolean };
 type Health = {
+  editor?: boolean;
   platform: string;
   arch: string;
   version: string;
@@ -545,7 +547,12 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
             <Resources report={report} error={healthError} />
           </main>
         ) : owner && page === "repository" && project && ready(report) ? (
-          <Project workspace={project} key={project.id} report={report} />
+          <Project
+            workspace={project}
+            key={project.id}
+            report={report}
+            editor={data?.health.editor}
+          />
         ) : owner && page === "install" ? (
           <Instruction />
         ) : owner && ["deploy", "edit", "connect"].includes(page) ? (
@@ -559,6 +566,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                     (c) => encodeURIComponent(c.host) === id,
                   )
             }
+            editor={data?.health.editor}
             onSave={setList}
           />
         ) : page === "settings" && coding ? (
@@ -632,6 +640,30 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                           : "Username and password"}{" "}
                         / Port {active.port}
                       </p>
+                    </section>
+                    <section className="card">
+                      <div className="row">
+                        <h2>code-server</h2>
+                        <a
+                          className="link"
+                          href={"#connect/" + encodeURIComponent(active.host)}
+                        >
+                          Manage editor
+                        </a>
+                      </div>
+                      <p>
+                        {data?.health.editor
+                          ? "Installed"
+                          : data
+                            ? "Unavailable"
+                            : "Checking server..."}
+                      </p>
+                      {data?.health.editor && (
+                        <p>
+                          Forward 127.0.0.2:8787 to 127.0.0.1:8787 over SSH to
+                          open projects in VS Code.
+                        </p>
+                      )}
                     </section>
                     <section className="card">
                       <div className="row">
@@ -811,6 +843,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                       .map((a) => a.id)}
                     developer={user.developer}
                     route={chatRoute}
+                    editor={data.health.editor}
                     panel={!!panel}
                     workspaces={data.workspaces.filter(
                       (w) => w.agent === "codex" || w.agent === "deepseek",
@@ -844,6 +877,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                           <span className="agent">
                             {data.agents.find((a) => a.id === w.agent)?.name}
                           </span>
+                          {coding && data.health.editor && (
+                            <EditorButton workspace={w} />
+                          )}
                           {owner && <GitButton workspace={w} />}
                           {owner && ready(report) && (
                             <a className="link" href={"#repository/" + w.id}>

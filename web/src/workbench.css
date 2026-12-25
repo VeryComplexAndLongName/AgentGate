@@ -501,6 +501,13 @@
   background: var(--bg);
   margin-block: 10px;
 }
+.workbench .wizard .row {
+  flex-wrap: wrap;
+}
+.workbench .wizard .row code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .workbench .wizard .actions {
   flex-wrap: wrap;
 }

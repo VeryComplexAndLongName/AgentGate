@@ -7,6 +7,15 @@ case "${1:---check}" in
   *) echo 'Usage: bash install-linux.sh [--check|--install]' >&2; exit 2 ;;
 esac
 root=${2:-/srv/agentgate/projects}
+editor=${3:-}
+if [[ "$root" = --with-code-server && $# = 2 ]]; then
+  root=/srv/agentgate/projects
+  editor=--with-code-server
+fi
+if [[ $# -gt 3 || ( -n "$editor" && "$editor" != --with-code-server ) ]]; then
+  echo 'Usage: install-linux.sh --check|--install [workspace root] [--with-code-server]' >&2
+  exit 2
+fi
 if [[ ! "$root" =~ ^/srv/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$ || "$root" = /srv/agentgate ]]; then
   echo 'Choose a new absolute workspace directory under /srv with simple path segments.' >&2
   exit 1
@@ -47,6 +56,7 @@ for mount in /opt /var/lib /srv; do
   if (( available < 1024*1024 )); then echo "Allow at least 1 GiB free under $mount." >&2; exit 1; fi
 done
 echo "Preflight passed for $root. Allow extra space for repositories, build tools and agent packages."
+if [[ -n "$editor" ]]; then bash install-code-server.sh --check "$root"; fi
 if [[ "${1:---check}" == --check ]]; then exit 0; fi
 test "$(id -u)" = 0 || { echo 'Installation requires root privileges.' >&2; exit 1; }
 echo 'Creating service accounts and workspace root'
@@ -66,4 +76,10 @@ systemctl daemon-reload
 systemctl enable --now agentgate-git.socket agentgate-codex.socket agentgate.service
 echo 'Checking server health'
 curl --retry 5 --retry-connrefused --max-time 5 -fsS http://127.0.0.1:8787/api/v1/health
+if [[ -n "$editor" ]]; then
+  bash install-code-server.sh --install "$root" || {
+    echo 'AgentGate is running. Retry the optional editor separately.' >&2
+    exit 1
+  }
+fi
 echo 'Open a private SSH tunnel and enroll the owner. See linux.md.'

@@ -12,6 +12,7 @@ import (
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/catalog"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/editor"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 	"github.com/VeryComplexAndLongName/AgentGate/web"
 )
@@ -42,7 +43,14 @@ func main() {
 	worker := flag.Bool("git-worker", false, "serve one clone request on stdio")
 	version := flag.Bool("version", false, "print server version and build")
 	developerWorker := flag.Bool("developer-worker", false, "run the private isolated ACP bridge")
+	editorWorker := flag.String("editor-worker", "", "serve a private owner or developer editor socket")
 	flag.Parse()
+	if *editorWorker != "" {
+		if err := editor.Run(*editorWorker, *rootDir); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *developerWorker {
 		if err := deepseek.IsolatedWorker(); err != nil {
 			log.Fatal(err)

@@ -21,6 +21,7 @@ paths:
                 required: [status, platform, arch, version, build]
                 properties:
                   status: { const: ok }
+                  editor: { type: boolean, description: Managed code-server and both private activation sockets are available. }
                   platform: { type: string }
                   arch: { type: string }
                   version: { type: string }
@@ -51,6 +52,29 @@ paths:
                   rootOK: { type: boolean }
                   tools: { type: object, additionalProperties: { type: boolean } }
                   checked: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /workspaces/{id}/editor:
+    post:
+      operationId: openProjectEditor
+      description: Issue a 30-second single-use launch grant for an authorized owner or Developer workspace. Submit it as a form field to /open on the dedicated 127.0.0.2 browser origin using the same port.
+      security: [{ session: [], writeHeader: [] }]
+      parameters:
+        - {
+            name: id,
+            in: path,
+            required: true,
+            schema: { type: integer, minimum: 1 },
+          }
+      responses:
+        "201":
+          description: One-time editor launch grant.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket]
+                properties:
+                  ticket: { type: string }
         default: { $ref: "#/components/responses/Error" }
   /workspaces/{id}/openspec:
     parameters:
