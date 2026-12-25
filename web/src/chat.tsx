@@ -148,6 +148,7 @@ export function AgentAccount({
   );
 }
 type Thread = {
+  projectAPI?: boolean;
   actor?: number;
   project?: string;
   provider?: "codex" | "deepseek";
@@ -449,11 +450,35 @@ export function Chat({
       clearTimeout(timer);
     };
   }, [route]);
+  const [project, setProject] = useState<DeepStatus>();
+  const [projectError, setProjectError] = useState("");
+  const shared = developer || (id ? active?.projectAPI : project?.saved);
+  useEffect(() => {
+    if (!agents.includes("codex")) return;
+    let stopped = false;
+    const load = () =>
+      request<DeepStatus>("settings/openai")
+        .then((value) => {
+          if (!stopped) {
+            setProject(value);
+            setProjectError("");
+          }
+        })
+        .catch((e) => {
+          if (!stopped) setProjectError(message(e));
+        });
+    void load();
+    window.addEventListener("focus", load);
+    return () => {
+      stopped = true;
+      window.removeEventListener("focus", load);
+    };
+  }, [route, agents.includes("codex")]);
   const [connectionError, setConnectionError] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [lookup, refreshProvider] = useState(0);
   useEffect(() => {
-    if (connecting || developer || !agents.includes("codex")) return;
+    if (connecting || shared || !agents.includes("codex")) return;
     let stopped = false;
     function read() {
       request<Provider>("codex")
@@ -473,7 +498,7 @@ export function Chat({
       stopped = true;
       window.removeEventListener("focus", read);
     };
-  }, [connecting, lookup, developer, route, agents.includes("codex")]);
+  }, [connecting, lookup, shared, route, agents.includes("codex")]);
   return (
     <section className="chat card">
       <div className="row chat-heading">
@@ -572,14 +597,38 @@ export function Chat({
           onStatus={setObserved}
           workspace={selected}
           workspaces={workspaces}
-          models={provider?.models}
-          connectionError={
-            connectionError ||
-            (provider?.account?.type === "chatgpt" && !provider.models?.length
-              ? "No models available for this account."
-              : "")
+          shared={!!shared}
+          models={
+            shared
+              ? project?.enabled && project.saved && !project.unavailable
+                ? [
+                    {
+                      model: "",
+                      displayName: "Codex default",
+                      isDefault: true,
+                      supportedReasoningEfforts: [],
+                      defaultReasoningEffort: "",
+                    },
+                  ]
+                : undefined
+              : provider?.models
           }
-          checking={!provider && !connectionError}
+          connectionError={
+            shared
+              ? projectError ||
+                (project &&
+                (!project.enabled || !project.saved || project.unavailable)
+                  ? "Ask the owner to configure the OpenAI project key and Codex worker."
+                  : "")
+              : connectionError ||
+                (provider?.account?.type === "chatgpt" &&
+                !provider.models?.length
+                  ? "No models available for this account."
+                  : "")
+          }
+          checking={
+            shared ? !project && !projectError : !provider && !connectionError
+          }
           connect={() => setConnecting(true)}
           retryConnection={() => refreshProvider((n) => n + 1)}
         />
@@ -600,6 +649,7 @@ const deepModels: Model[] = [
   ),
 }));
 function Conversation({
+  shared,
   agents,
   panel,
   draftKey,
@@ -616,6 +666,7 @@ function Conversation({
   connectionError: codexError,
 }: {
   draftKey: string;
+  shared: boolean;
   developer?: boolean;
   readOnly: boolean;
   agents: string[];
@@ -785,7 +836,7 @@ function Conversation({
     e.preventDefault();
     if (busy || running || checking || !agents.includes(agent)) return;
     if (!selected) {
-      if (deep) return;
+      if (deep || shared) return;
       if (connectionError) retryConnection();
       else connect();
       return;
@@ -806,7 +857,7 @@ function Conversation({
           className="agent-choice"
           aria-label="Coding agent"
           value={agent}
-          disabled={!!id || busy || developer}
+          disabled={!!id || busy}
           onChange={(e) => {
             setAgent(e.target.value === "deepseek" ? "deepseek" : "codex");
             setModel("");
@@ -814,10 +865,9 @@ function Conversation({
             setError("");
           }}
         >
-          {!developer &&
-            (agents.includes("codex") || (id && agent === "codex")) && (
-              <option value="codex">Codex</option>
-            )}
+          {(agents.includes("codex") || (id && agent === "codex")) && (
+            <option value="codex">Codex</option>
+          )}
           {(agents.includes("deepseek") || (id && agent === "deepseek")) && (
             <option value="deepseek">DeepSeek</option>
           )}
@@ -852,8 +902,12 @@ function Conversation({
           <Terminal />
           <h2>What should {agentName} work on?</h2>
           <p>
-            {deep ? "DeepSeek API usage is billed separately. " : ""}Work runs
-            on the server. You can close this tab and return later.
+            {deep
+              ? "DeepSeek API usage is billed separately. "
+              : shared
+                ? "Codex uses the shared OpenAI project. "
+                : ""}
+            Work runs on the server. You can close this tab and return later.
           </p>
         </div>
       ) : (
@@ -945,7 +999,9 @@ function Conversation({
               aria-describedby="send-hint"
               value={draft}
               onChange={(e) => updateDraft(e.target.value)}
-              disabled={(deep && !selected) || !agents.includes(agent)}
+              disabled={
+                ((deep || shared) && !selected) || !agents.includes(agent)
+              }
               onKeyDown={(e) => {
                 if (
                   e.key === "Enter" &&
@@ -962,7 +1018,7 @@ function Conversation({
               }}
             />
             <div className="row">
-              {selected && (
+              {selected && !shared && (
                 <Picker
                   name="Model"
                   value={selected.model}
@@ -987,14 +1043,17 @@ function Conversation({
                   choose={setEffort}
                 />
               )}
-              {deep && !selected && !running && (
+              {deep && !selected && !running && developer && (
+                <span>Ask the owner to configure DeepSeek.</span>
+              )}
+              {deep && !selected && !running && !developer && (
                 <a className="link" href="#settings">
                   {checking
                     ? "Checking DeepSeek..."
                     : "Set up DeepSeek in Settings"}
                 </a>
               )}
-              {!deep && !selected && !running && (
+              {!deep && !shared && !selected && !running && (
                 <button
                   type="button"
                   className="primary"
@@ -1038,7 +1097,12 @@ function Conversation({
               )}
             </div>
             <small id="send-hint">
-              {!selected && !running && !checking && !connectionError && !deep
+              {!selected &&
+              !running &&
+              !checking &&
+              !connectionError &&
+              !deep &&
+              !shared
                 ? "Connect to choose a model and send your draft."
                 : "Enter to send / Shift+Enter for a new line"}
             </small>

@@ -597,6 +597,134 @@ function Editor({
   );
 }
 
+function ProjectKey({ developer }: { developer: boolean }) {
+  const [status, setStatus] = useState<DeepStatus>();
+  const [edit, setEdit] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function load() {
+    try {
+      setStatus(await request<DeepStatus>("settings/openai"));
+      setError("");
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  async function save(token?: string) {
+    setBusy(true);
+    try {
+      await send(
+        "settings/openai",
+        token ? { token } : {},
+        token ? "PUT" : "DELETE",
+      );
+      setEdit(false);
+      await load();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card account" aria-label="OpenAI project">
+      <div className="row">
+        <div className="grow">
+          <h3>Codex</h3>
+          <code>OpenAI project API</code>
+        </div>
+        {!developer && status && !edit && (
+          <>
+            <button
+              className="icon"
+              title="Set OpenAI project key"
+              aria-label="Set OpenAI project key"
+              disabled={busy}
+              onClick={() => setEdit(true)}
+            >
+              <KeyRound />
+            </button>
+            {status.saved && (
+              <button
+                className="icon"
+                title="Delete OpenAI project key"
+                aria-label="Delete OpenAI project key"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Remove the shared OpenAI key? New project requests will stop.",
+                    )
+                  )
+                    void save();
+                }}
+              >
+                <Trash2 />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <p className="note">
+        {status?.unavailable
+          ? "Cannot open the saved project key."
+          : status?.saved
+            ? "Shared project key saved."
+            : "No project key configured."}{" "}
+        {status && !status.enabled && "Codex project worker unavailable."}
+      </p>
+      {!developer && (
+        <p className="note">
+          New Codex chats use this project key for all developers and the owner.
+          API usage is billed separately. Existing subscription chats keep their
+          connection.
+        </p>
+      )}
+      {edit && (
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save(String(new FormData(e.currentTarget).get("token")));
+          }}
+        >
+          <input
+            name="token"
+            className="grow"
+            type="password"
+            autoComplete="new-password"
+            aria-label="OpenAI project key"
+            required
+            maxLength={1024}
+          />
+          <button
+            className="icon"
+            title="Save project key"
+            aria-label="Save project key"
+            disabled={busy}
+          >
+            <Save />
+          </button>
+          <button
+            type="button"
+            className="icon"
+            title="Cancel"
+            aria-label="Cancel"
+            disabled={busy}
+            onClick={() => setEdit(false)}
+          >
+            <X />
+          </button>
+        </form>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
 export function Settings({ developer = false }: { developer?: boolean }) {
   const [accounts, setAccounts] = useState<Account[]>([]),
     [error, setError] = useState(""),
@@ -671,7 +799,7 @@ export function Settings({ developer = false }: { developer?: boolean }) {
       </div>
       <p className="note">
         {developer
-          ? "Use your own DeepSeek key. AgentGate encrypts it on the server."
+          ? "The owner manages shared coding connections."
           : "AgentGate encrypts credentials on the server. Git credentials apply to Git transfers and repository tools in chat. One-time tokens only apply to manual transfers."}
       </p>
       {error && <p role="alert">{error}</p>}
@@ -681,6 +809,7 @@ export function Settings({ developer = false }: { developer?: boolean }) {
           {notice}
         </p>
       )}
+      <ProjectKey developer={developer} />
       {accounts.map((a) => {
         const name = title(a);
         function edit(action: Action) {
@@ -695,40 +824,43 @@ export function Settings({ developer = false }: { developer?: boolean }) {
                 <code>{a.origin || "No Gitea server configured"}</code>
               </div>
               <div className="account-tools">
-                {a.provider === "deepseek" && a.saved && !a.unavailable && (
-                  <button
-                    title="Test DeepSeek token"
-                    aria-label="Test DeepSeek token"
-                    className="icon"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError("");
-                      setNotice("");
-                      try {
-                        const v = await send<{
-                          valid: boolean;
-                          available: boolean;
-                        }>("settings/deepseek/check");
-                        await load();
-                        if (!v.valid)
-                          setError(
-                            "DeepSeek rejected the saved key. Replace it in Settings.",
-                          );
-                        else if (!v.available)
-                          setError("Key valid. Check your DeepSeek balance.");
-                        else
-                          setNotice("DeepSeek key valid. Balance available.");
-                      } catch (e) {
-                        setError(message(e));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    <PlugZap />
-                  </button>
-                )}
+                {!developer &&
+                  a.provider === "deepseek" &&
+                  a.saved &&
+                  !a.unavailable && (
+                    <button
+                      title="Test DeepSeek token"
+                      aria-label="Test DeepSeek token"
+                      className="icon"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setError("");
+                        setNotice("");
+                        try {
+                          const v = await send<{
+                            valid: boolean;
+                            available: boolean;
+                          }>("settings/deepseek/check");
+                          await load();
+                          if (!v.valid)
+                            setError(
+                              "DeepSeek rejected the saved key. Replace it in Settings.",
+                            );
+                          else if (!v.available)
+                            setError("Key valid. Check your DeepSeek balance.");
+                          else
+                            setNotice("DeepSeek key valid. Balance available.");
+                        } catch (e) {
+                          setError(message(e));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      <PlugZap />
+                    </button>
+                  )}
                 {a.provider !== "deepseek" && a.saved && !a.unavailable && (
                   <button
                     className="icon"
@@ -762,7 +894,8 @@ export function Settings({ developer = false }: { developer?: boolean }) {
                     <Copy />
                   </button>
                 )}
-                {a.origin &&
+                {!developer &&
+                  a.origin &&
                   (a.saved ? (
                     <button
                       className="icon"
@@ -783,7 +916,7 @@ export function Settings({ developer = false }: { developer?: boolean }) {
                       Add
                     </button>
                   ))}
-                {a.saved && (
+                {!developer && a.saved && (
                   <button
                     className="icon"
                     aria-label={"Delete " + name + " credentials"}
@@ -799,7 +932,7 @@ export function Settings({ developer = false }: { developer?: boolean }) {
             {a.provider === "deepseek" && (
               <p className="note">
                 {a.enabled
-                  ? "For chat and coding. DeepSeek API charges apply."
+                  ? "Shared by the owner and developers. DeepSeek API charges apply."
                   : "DeepSeek worker is not configured on this server."}
               </p>
             )}

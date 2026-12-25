@@ -29,7 +29,7 @@ type Reply struct {
 	More    bool   `json:"more,omitempty"`
 }
 
-func agentSocket(ctx context.Context, cancel context.CancelFunc, control io.Reader, ready io.Writer, role string) (string, func(), error) {
+func agentSocket(ctx context.Context, cancel context.CancelFunc, control io.Reader, ready io.Writer) (string, func(), error) {
 	dir, err := os.MkdirTemp("", "ag-editor-agents-")
 	if err != nil {
 		return "", nil, err
@@ -73,10 +73,7 @@ func agentSocket(ctx context.Context, cancel context.CancelFunc, control io.Read
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if prompt.Action == "providers" {
-			providers := []string{"deepseek"}
-			if role == "owner" {
-				providers = []string{"codex", "deepseek"}
-			}
+			providers := []string{"codex", "deepseek"}
 			json.NewEncoder(w).Encode(providers)
 			return
 		}

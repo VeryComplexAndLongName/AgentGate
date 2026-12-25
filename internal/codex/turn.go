@@ -54,7 +54,10 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 	if err != nil {
 		return err
 	}
-	if account.Type != "chatgpt" {
+	if c.project && account.Type != "apiKey" {
+		return errors.New("Codex did not confirm project authentication")
+	}
+	if !c.project && account.Type != "chatgpt" {
 		return errors.New("Sign in with ChatGPT under Agents. API keys are not supported")
 	}
 	{
@@ -90,7 +93,11 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 		return ctx.Err()
 	}
 	method := "thread/start"
-	params := Object{"cwd": r.Folder, "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "modelProvider": "openai"}
+	provider := "openai"
+	if c.project {
+		provider = "agentgate"
+	}
+	params := Object{"cwd": r.Folder, "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "modelProvider": provider}
 	if planning {
 		params["approvalPolicy"] = "never"
 		params["sandbox"] = "read-only"
@@ -126,7 +133,7 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 	if planning {
 		validPolicy = resp.ApprovalPolicy == "never" && resp.Sandbox.Type == "readOnly"
 	}
-	if thread == "" || (r.Remote != "" && thread != r.Remote) || resp.ModelProvider != "openai" || !validPolicy || resp.Sandbox.NetworkAccess {
+	if thread == "" || (r.Remote != "" && thread != r.Remote) || resp.ModelProvider != provider || !validPolicy || resp.Sandbox.NetworkAccess {
 		return errors.New("Codex did not confirm the requested workspace and approval policy")
 	}
 	if err = r.SaveThread(thread); err != nil {

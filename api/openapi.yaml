@@ -702,10 +702,64 @@ paths:
                   valid: { type: boolean }
                   available: { type: boolean }
         default: { $ref: "#/components/responses/Error" }
+  /settings/openai:
+    get:
+      operationId: readOpenAIStatus
+      description: Shows the shared key metadata and worker availability. No provider request.
+      responses:
+        "200":
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, saved, unavailable, updated]
+                properties:
+                  enabled: { type: boolean }
+                  invalid: { type: boolean, description: Reserved for provider checks }
+                  saved: { type: boolean }
+                  unavailable: { type: boolean }
+                  updated:
+                    {
+                      type: integer,
+                      format: int64,
+                      description: Unix seconds or zero,
+                    }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: saveOpenAIKey
+      description: Owner only. Save or replace the shared encrypted OpenAI project key for subsequent turns.
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token:
+                  {
+                    type: string,
+                    writeOnly: true,
+                    minLength: 1,
+                    maxLength: 1024,
+                  }
+      responses:
+        "204": { description: Key saved }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteOpenAIKey
+      description: Owner only. Remove the shared saved key for subsequent turns. Does not revoke it at OpenAI.
+      security: [{ session: [], writeHeader: [] }]
+      responses:
+        "204": { description: Key cleared }
+        default: { $ref: "#/components/responses/Error" }
   /settings/deepseek:
     get:
       operationId: readDeepSeekStatus
-      description: Shows the caller's key metadata and worker availability. No provider request.
+      description: Shows the shared key metadata and worker availability. No provider request.
       responses:
         "200":
           description: Configuration
@@ -728,7 +782,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: saveDeepSeekKey
-      description: Save or replace the caller's encrypted DeepSeek key for subsequent turns.
+      description: Owner only. Save or replace the shared encrypted DeepSeek key for subsequent turns.
       security: [{ session: [], writeHeader: [] }]
       requestBody:
         required: true
@@ -751,7 +805,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteDeepSeekKey
-      description: Remove the caller's saved key for subsequent turns. Does not revoke it at DeepSeek.
+      description: Owner only. Remove the shared saved key for subsequent turns. Does not revoke it at DeepSeek.
       security: [{ session: [], writeHeader: [] }]
       responses:
         "204": { description: Key cleared }
@@ -1441,7 +1495,7 @@ components:
       }
     Message:
       {
-        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers must select DeepSeek and use their own key and private workspace.",
+        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers use shared credentials and private workspaces. New owner Codex chats use the project key when configured.",
         "type": "object",
         "properties":
           {
@@ -1465,6 +1519,7 @@ components:
             "model": { "type": "string" },
             "effort": { "type": "string" },
             "provider": { "type": "string", "enum": ["codex", "deepseek"] },
+            "projectAPI": { "type": "boolean", "description": "Codex chat bound to the shared project API." },
             "status":
               { "$ref": "#/components/schemas/TaskStatus" },
             "updated": { "type": "integer", "minimum": 1 },

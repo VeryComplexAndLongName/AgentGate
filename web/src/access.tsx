@@ -138,9 +138,9 @@ export function Users() {
       <h2>Users</h2>
       <p>
         The first account created with the setup code is the sole owner. Only
-        the owner can manage users and see every task. Developers run DeepSeek
-        in private workspaces using their own keys. Viewers can see the owner's
-        workspace catalog and agent list.
+        the owner can manage users and see every task. Developers run Codex and
+        DeepSeek in private workspaces using shared keys. Viewers can see the
+        owner's workspace catalog and agent list.
       </p>
       {error && <p role="alert">{error}</p>}
       <ul>

@@ -153,7 +153,7 @@ func run(role, root string, selected Project, bridge, runtime string, control io
 		if !selected.Trusted {
 			return ErrUnavailable
 		}
-		name, stop, err := agentSocket(ctx, cancel, control, ready, role)
+		name, stop, err := agentSocket(ctx, cancel, control, ready)
 		if err != nil {
 			return err
 		}

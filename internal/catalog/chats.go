@@ -24,10 +24,13 @@ type Config struct {
 	startEditor                            func(context.Context, editor.Project, bool) (*editor.Worker, error)
 	admission                              func(string, string) string
 	isolationReady                         func() bool
+	codexReady                             func() bool
 	Git                                    repository.Config
 	Data, Root, Socket, DeepSocket, GitKey string
 }
 type active struct {
+	projectAPI     bool
+	provider       string
 	actor, private int64
 	taskID         int64
 	id             int64
@@ -186,23 +189,24 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 }
 
 type chat struct {
-	Actor     int64  `json:"actor"`
-	Project   string `json:"project,omitempty"`
-	Provider  string `json:"provider"`
-	ID        int64  `json:"id"`
-	Workspace int64  `json:"workspace"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	Model     string `json:"model"`
-	Effort    string `json:"effort"`
-	Updated   int64  `json:"updated"`
+	ProjectAPI bool   `json:"projectAPI,omitempty"`
+	Actor      int64  `json:"actor"`
+	Project    string `json:"project,omitempty"`
+	Provider   string `json:"provider"`
+	ID         int64  `json:"id"`
+	Workspace  int64  `json:"workspace"`
+	Title      string `json:"title"`
+	Status     string `json:"status"`
+	Model      string `json:"model"`
+	Effort     string `json:"effort"`
+	Updated    int64  `json:"updated"`
 }
 
 func (s *chats) list(w http.ResponseWriter, r *http.Request) {
 	u := actor(r)
 	rows, err := s.db.Query(`SELECT c.id,c.workspace,c.title,c.status,c.model,c.effort,c.updated,
  CASE WHEN EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=c.id) THEN 'deepseek' ELSE 'codex' END,
- coalesce(d.uid,(SELECT id FROM users WHERE owner=1)),w.path
+ coalesce(d.uid,(SELECT id FROM users WHERE owner=1)),w.path,EXISTS(SELECT 1 FROM project_chats WHERE chat=c.id)
  FROM chats c JOIN workspaces w ON w.id=c.workspace LEFT JOIN developer_workspaces d ON d.workspace=c.workspace
  WHERE ?=0 OR d.uid=? ORDER BY c.updated DESC,c.id DESC`, u.scope(), u.ID)
 	if err != nil {
@@ -214,7 +218,7 @@ func (s *chats) list(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var c chat
 		var path string
-		if rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.Status, &c.Model, &c.Effort, &c.Updated, &c.Provider, &c.Actor, &path) != nil {
+		if rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.Status, &c.Model, &c.Effort, &c.Updated, &c.Provider, &c.Actor, &path, &c.ProjectAPI) != nil {
 			dbError(w)
 			return
 		}
@@ -281,10 +285,11 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 	}
 	var id int64
 	var remote, folder string
+	var projectAPI bool
 	if chatID != "" {
 		var deep bool
 		var status string
-		if s.db.QueryRow("SELECT id,workspace,remote,status,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) FROM chats WHERE id=?", chatID).Scan(&id, &in.Workspace, &remote, &status, &deep) != nil {
+		if s.db.QueryRow("SELECT id,workspace,remote,status,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id),EXISTS(SELECT 1 FROM project_chats WHERE chat=chats.id) FROM chats WHERE id=?", chatID).Scan(&id, &in.Workspace, &remote, &status, &deep, &projectAPI) != nil {
 			return turnResult{}, &turnError{404, "Conversation not found."}
 		}
 		uid, err := s.chatActor(id)
@@ -303,18 +308,23 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 		}
 		in.Provider = expected
 	}
-	if owner.Developer && in.Provider != "deepseek" {
-		return turnResult{}, &turnError{403, "Developers use their own DeepSeek account."}
-	}
+
 	switch in.Provider {
 	case "", "codex":
 		in.Provider = "codex"
+		key, updated, err := s.accounts.providerKey(true)
+		if id == 0 {
+			projectAPI = owner.Developer || updated > 0 || err != nil
+		}
+		if projectAPI && (err != nil || key == "" || !s.projectReady(owner.Developer)) {
+			return turnResult{}, &turnError{409, projectKeyError}
+		}
 	case "deepseek":
 		if (!owner.Developer && s.cfg.DeepSocket == "") || (owner.Developer && !s.cfg.isolationReady()) || !deepseek.Valid(in.Model, in.Effort) {
 			return turnResult{}, &turnError{400, "Check the DeepSeek worker, model and reasoning effort."}
 		}
-		key, _, e := s.accounts.keyFor(owner.privateID())
-		if e != nil || key == "" || s.accounts.deepRejected(owner.privateID(), key) {
+		key, _, e := s.accounts.deepKey()
+		if e != nil || key == "" || s.accounts.deepRejected(key) {
 			return turnResult{}, &turnError{409, deepKeyError}
 		}
 	default:
@@ -343,6 +353,9 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 	}
 	if id == 0 {
 		err = tx.QueryRow("INSERT INTO chats(workspace,title,status,model,effort,updated) VALUES(?,?,'queued',?,?,unixepoch()) RETURNING id", in.Workspace, cut(in.Message, 80), in.Model, in.Effort).Scan(&id)
+		if err == nil && projectAPI {
+			_, err = tx.Exec("INSERT INTO project_chats(chat) VALUES(?)", id)
+		}
 		if err == nil && in.Provider == "deepseek" {
 			_, err = tx.Exec("INSERT INTO deepseek_chats(chat) VALUES(?)", id)
 		}
@@ -352,7 +365,7 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 	if err != nil {
 		return turnResult{}, &turnError{500, "Database unavailable."}
 	}
-	turn := queuedTurn{actor: owner.ID, private: owner.privateID(), chat: id, folder: folder, provider: in.Provider, remote: remote, message: in.Message, model: in.Model, effort: in.Effort}
+	turn := queuedTurn{projectAPI: projectAPI, actor: owner.ID, private: owner.privateID(), chat: id, folder: folder, provider: in.Provider, remote: remote, message: in.Message, model: in.Model, effort: in.Effort}
 	turn.task, err = insertTask(tx, owner.ID, task{Chat: id, Workspace: in.Workspace, Project: project, Kind: in.Provider, Action: "turn", Model: in.Model, Effort: in.Effort, Status: "queued"})
 	if err != nil {
 		return turnResult{}, &turnError{500, "Database unavailable."}
@@ -371,7 +384,7 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 func (s *chats) launch(turn queuedTurn, key string) {
 	id, folder := turn.chat, turn.folder
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &active{actor: turn.actor, private: turn.private, id: id, taskID: turn.task, cancel: cancel, decisions: make(chan chatagent.Decision, 1)}
+	run := &active{projectAPI: turn.projectAPI, provider: turn.provider, actor: turn.actor, private: turn.private, id: id, taskID: turn.task, cancel: cancel, decisions: make(chan chatagent.Decision, 1)}
 	s.run = run
 	req := chatagent.Request{Remote: turn.remote, Folder: folder, Prompt: turn.message, Model: turn.model, Effort: turn.effort,
 		SaveThread: func(remote string) error {
@@ -407,9 +420,16 @@ func (s *chats) execute(ctx context.Context, run *active, req chatagent.Request,
 	if !s.validFor(req.Folder, run.private) {
 		err = errors.New("Workspace changed before start")
 	} else if run.private != 0 {
-		err = deepseek.RunIsolated(ctx, key, req, run.decisions)
+		if run.provider == "codex" {
+			err = deepseek.RunCodex(ctx, key, req, run.decisions)
+		} else {
+			err = deepseek.RunIsolated(ctx, key, req, run.decisions)
+		}
 	} else {
 		err = s.withGit(ctx, run, req, func(req chatagent.Request) error {
+			if run.projectAPI {
+				return deepseek.RunOwnerProject(ctx, key, req, run.decisions)
+			}
 			if key != "" {
 				return deepseek.Run(ctx, s.cfg.DeepSocket, key, req, run.decisions)
 			}
@@ -565,4 +585,11 @@ func (s *chats) interrupt(id int64) bool {
 		return true
 	}
 	return false
+}
+
+func (s *chats) projectReady(developer bool) bool {
+	if developer {
+		return s.cfg.codexReady()
+	}
+	return deepseek.OwnerProjectReady()
 }
