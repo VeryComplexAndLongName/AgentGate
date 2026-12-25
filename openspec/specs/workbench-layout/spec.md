@@ -99,3 +99,10 @@ AgentGate SHALL run the selected Go package tests in isolation before agent revi
 #### Scenario: Inspection only
 - **WHEN** the selection contains no Go files
 - **THEN** the report explicitly states that no tests ran
+
+### Requirement: Run history spacing
+The workbench SHALL inset task details and action controls from the horizontal edges of the history list.
+
+#### Scenario: History on a narrow screen
+- **WHEN** a user opens Run history on a phone
+- **THEN** the text and action buttons have space on both sides and the page fits the viewport
