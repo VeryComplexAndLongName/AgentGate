@@ -154,8 +154,8 @@ function TaskRow({
   );
 }
 
-export function Tasks() {
-  const [status, setStatus] = useState("");
+export function Tasks({ filter }: { filter?: string }) {
+  const status = filter && Object.hasOwn(labels, filter) ? filter : "";
   const [cursors, setCursors] = useState<number[]>([]);
   const [data, setData] = useState<Page>();
   const [error, setError] = useState("");
@@ -177,9 +177,8 @@ export function Tasks() {
     }
   }
   useVisibleRefresh(refresh, 2500, query.toString());
-  function show(next: number[], filter = status) {
+  function show(next: number[]) {
     setCursors(next);
-    setStatus(filter);
     setData(undefined);
     read.current++;
   }
@@ -225,7 +224,11 @@ export function Tasks() {
             <select
               aria-label="Task status"
               value={status}
-              onChange={(e) => show([], e.target.value)}
+              onChange={(e) => {
+                location.hash = e.target.value
+                  ? "tasks/" + e.target.value
+                  : "tasks";
+              }}
             >
               <option value="">All statuses</option>
               {Object.entries(labels).map(([id, label]) => (
