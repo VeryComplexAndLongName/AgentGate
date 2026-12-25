@@ -952,9 +952,10 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
               <>
                 {coding && (
                   <>
-                    {owner && <AgentAccount />}
+                    <AgentAccount />
                     <a className="link" href="#settings">
-                      <Gear /> Shared agent keys
+                      <Gear />{" "}
+                      {user.developer ? "DeepSeek settings" : "Agent keys"}
                     </a>
                   </>
                 )}
@@ -983,7 +984,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                 </ul>
                 <p className="note">
                   {user.developer
-                    ? "Use shared Codex and DeepSeek connections with a private workspace."
+                    ? "Connect your own ChatGPT account for Codex. DeepSeek uses the shared server connection."
                     : "Codex and DeepSeek support chat. Claude Code is listed for discovery."}
                 </p>
               </>

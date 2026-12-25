@@ -240,6 +240,11 @@ func (a *access) routes(m *http.ServeMux) {
 		respond(w, 200, map[string]bool{"setup": !exists})
 	})
 	m.HandleFunc("POST /api/v1/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		a.jobs.mu.Lock()
+		if a.jobs.login != nil && subtle.ConstantTimeCompare(a.jobs.loginSession, sessionID(r)) == 1 {
+			a.jobs.loginCancel()
+		}
+		a.jobs.mu.Unlock()
 		if _, err := a.db.Exec("DELETE FROM sessions WHERE digest=?", sessionID(r)); err != nil {
 			dbError(w)
 			return
@@ -380,6 +385,9 @@ func (a *access) manage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if a.jobs.loginUser == id && a.jobs.login != nil {
+			a.jobs.loginCancel()
+		}
 		if a.update(id, in.Password, in.Disabled, in.Role) != nil {
 			dbError(w)
 			return
@@ -466,6 +474,9 @@ func (u account) scope() int64 {
 
 func developerRoute(r *http.Request) bool {
 	path := r.URL.Path
+	if (r.Method == "GET" && path == "/api/v1/codex") || (r.Method == "POST" && (path == "/api/v1/codex/login" || path == "/api/v1/codex/logout")) {
+		return true
+	}
 	if strings.HasPrefix(path, "/api/v1/workspaces/") &&
 		((r.Method == "POST" && strings.HasSuffix(path, "/editor")) ||
 			(r.Method == "PUT" && strings.HasSuffix(path, "/editor/trust"))) {

@@ -678,9 +678,9 @@ function ProjectKey({ developer }: { developer: boolean }) {
       </p>
       {!developer && (
         <p className="note">
-          New Codex chats use this project key for all developers and the owner.
-          API usage is billed separately. Existing subscription chats keep their
-          connection.
+          New owner Codex chats use this project key. Developers use their own
+          ChatGPT accounts. API usage is billed separately. Existing
+          subscription chats keep their connection.
         </p>
       )}
       {edit && (
@@ -799,7 +799,7 @@ export function Settings({ developer = false }: { developer?: boolean }) {
       </div>
       <p className="note">
         {developer
-          ? "The owner manages shared coding connections."
+          ? "The owner manages DeepSeek. Connect your ChatGPT account under Agents."
           : "AgentGate encrypts credentials on the server. Git credentials apply to Git transfers and repository tools in chat. One-time tokens only apply to manual transfers."}
       </p>
       {error && <p role="alert">{error}</p>}
@@ -809,7 +809,7 @@ export function Settings({ developer = false }: { developer?: boolean }) {
           {notice}
         </p>
       )}
-      <ProjectKey developer={developer} />
+      {!developer && <ProjectKey developer={false} />}
       {accounts.map((a) => {
         const name = title(a);
         function edit(action: Action) {

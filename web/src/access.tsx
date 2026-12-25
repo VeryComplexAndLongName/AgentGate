@@ -139,8 +139,8 @@ export function Users() {
       <p>
         The first account created with the setup code is the sole owner. Only
         the owner can manage users and see every task. Developers run Codex and
-        DeepSeek in private workspaces using shared keys. Viewers can see the
-        owner's workspace catalog and agent list.
+        DeepSeek in private workspaces with personal ChatGPT accounts and shared
+        DeepSeek. Viewers can see the owner's workspace catalog and agent list.
       </p>
       {error && <p role="alert">{error}</p>}
       <ul>
