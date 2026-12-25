@@ -1,6 +1,7 @@
 const api = acquireVsCodeApi();
 const get = (selector) => document.querySelector(selector);
-const provider = get("select"),
+const provider = get("#agent"),
+  connection = get("#connection"),
   message = get("textarea"),
   log = get("main"),
   status = get("output");
@@ -10,12 +11,18 @@ const send = get("#send"),
 let chat = 0,
   after = 0,
   reply,
-  active = false;
+  active = false,
+  owner = false;
+function showConnection() {
+  connection.hidden = !owner || provider.value !== "codex";
+}
+provider.onchange = showConnection;
 function busy(value) {
   active = value;
   send.disabled = value || !provider.value;
   reset.disabled = value;
   provider.disabled = value || !!chat;
+  connection.disabled = provider.disabled;
   stop.hidden = !value || !chat;
 }
 function add(label, text) {
@@ -33,9 +40,12 @@ function poll() {
   api.postMessage({ action: "feed", chat, after });
 }
 window.addEventListener("message", ({ data }) => {
-  if (Array.isArray(data)) {
-    for (const id of data)
+  if (data.providers) {
+    owner = Boolean(data.owner);
+    connection.options[1].disabled = !data.projectAvailable;
+    for (const id of data.providers)
       provider.add(new Option(id === "codex" ? "Codex" : "DeepSeek", id));
+    showConnection();
     busy(false);
     return;
   }
@@ -72,6 +82,7 @@ send.onclick = () => {
     action: "send",
     chat,
     provider: provider.value,
+    connection: !chat && !connection.hidden ? connection.value : "",
     message: text,
   });
 };
@@ -84,6 +95,7 @@ message.onkeydown = (e) => {
 stop.onclick = () => api.postMessage({ action: "stop", chat });
 reset.onclick = () => {
   chat = after = 0;
+  connection.value = "subscription";
   log.replaceChildren();
   status.textContent = "";
   busy(false);

@@ -678,9 +678,10 @@ function ProjectKey({ developer }: { developer: boolean }) {
       </p>
       {!developer && (
         <p className="note">
-          New owner Codex chats use this project key. Developers use their own
-          ChatGPT accounts. API usage is billed separately. Existing
-          subscription chats keep their connection.
+          New owner Codex chats in the browser use this key. VS Code defaults to
+          ChatGPT and lets you select the project key for a new chat. Developers
+          use their own ChatGPT accounts. API usage is billed separately.
+          Existing subscription chats keep their connection.
         </p>
       )}
       {edit && (

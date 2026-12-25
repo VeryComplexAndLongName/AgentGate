@@ -84,7 +84,7 @@ paths:
             schema:
               type: object
               properties:
-                agents: { type: boolean, default: false, description: Allow the trusted editor to submit paid chats for this user and project. }
+                agents: { type: boolean, default: false, description: Allow the trusted editor to submit chats for this user and project. Owner Codex chats in VS Code default to ChatGPT and can use the project key by explicit selection. }
       description: Issue a 30-second single-use launch grant for an authorized owner or Developer workspace. Submit it as a form field to /open on the dedicated 127.0.0.2 browser origin using the same port.
       security: [{ session: [], writeHeader: [] }]
       parameters:
@@ -1495,7 +1495,7 @@ components:
       }
     Message:
       {
-        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers use private workspaces, individual ChatGPT connections for new Codex chats and shared DeepSeek. New owner Codex chats use the project key when configured.",
+        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers use private workspaces, individual ChatGPT connections for new Codex chats and shared DeepSeek. New owner Codex chats created by this endpoint use the project key when configured.",
         "type": "object",
         "properties":
           {
