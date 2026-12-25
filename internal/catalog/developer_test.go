@@ -16,7 +16,8 @@ func TestDeveloperScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	cfg := Config{Data: dir, Root: dir, admission: func(string, string) string { return "Waiting for capacity." }, codexReady: func() bool { return true }, isolationReady: func() bool { return true }}
+	signedIn := false
+	cfg := Config{Data: dir, Root: dir, admission: func(string, string) string { return "Waiting for capacity." }, codexReady: func() bool { return true }, personalAvailable: func(uid int64) bool { return uid == 2 && signedIn }, isolationReady: func() bool { return true }}
 	h, err := Handler(db, fstest.MapFS{}, addr, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +37,7 @@ func TestDeveloperScope(t *testing.T) {
 	admin.do("PATCH", "users/2", `{"role":"developer"}`, 204)
 	dev.do("GET", "tasks", "", 401)
 	dev.do("POST", "auth/login", credentials, 200)
-	for _, path := range []string{"users", "codex", "settings/git", "folders", "clone", "resources", "workspaces/1/openspec"} {
+	for _, path := range []string{"users", "settings/git", "folders", "clone", "resources", "workspaces/1/openspec"} {
 		dev.do("GET", path, "", 403)
 	}
 	dev.do("POST", "workspaces", `{"path":"../other","agent":"deepseek"}`, 400)
@@ -77,10 +78,16 @@ func TestDeveloperScope(t *testing.T) {
 		t.Fatal(got)
 	}
 	admin.do("GET", "chats/2/events", "", 200)
-	dev.do("POST", "chats", `{"workspace":2,"provider":"codex","message":"test"}`, 202)
+	dev.do("POST", "chats", `{"workspace":2,"provider":"codex","message":"test"}`, 409)
+	dev.do("GET", "codex", "", 409)
+	signedIn = true
+	dev.do("POST", "chats", `{"workspace":2,"provider":"codex","message":"personal"}`, 202)
+	var project bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM project_chats WHERE chat=4)").Scan(&project); err != nil || project {
+		t.Fatal("personal chat used project billing")
+	}
 	dev.do("POST", "tasks/4/stop", "{}", 204)
 	admin.do("DELETE", "settings/openai", "", 204)
-	dev.do("POST", "chats/4/messages", `{"message":"test"}`, 409)
 	admin.do("POST", "chats/2/messages", turn, 404)
 	admin.do("PATCH", "users/2", `{"disabled":true}`, 409)
 	admin.do("POST", "tasks/3/stop", "{}", 204)

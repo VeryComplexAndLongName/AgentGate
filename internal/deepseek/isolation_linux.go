@@ -13,6 +13,7 @@ import (
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/agent"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/editor"
 )
 
 const nodeRoot = "/opt/agentgate/node"
@@ -33,7 +34,7 @@ func IsolationAvailable() bool {
 // Only the project's directories and a per-turn Unix socket cross the
 // namespace boundary. The broker and the real credential remain outside.
 func RunIsolated(ctx context.Context, key string, r agent.Request, decisions <-chan agent.Decision) error {
-	return isolated(ctx, key, r, decisions, false)
+	return isolated(ctx, key, r, decisions, false, "")
 }
 
 const codexRoot = "/opt/agentgate/codex/bin-root"
@@ -48,9 +49,9 @@ func CodexAvailable() bool {
 	return true
 }
 func RunCodex(ctx context.Context, key string, r agent.Request, decisions <-chan agent.Decision) error {
-	return isolated(ctx, key, r, decisions, true)
+	return isolated(ctx, key, r, decisions, true, "")
 }
-func isolated(ctx context.Context, key string, r agent.Request, decisions <-chan agent.Decision, project bool) error {
+func isolated(ctx context.Context, key string, r agent.Request, decisions <-chan agent.Decision, project bool, profile string) error {
 	if (project && !CodexAvailable()) || (!project && !IsolationAvailable()) {
 		return unavailable
 	}
@@ -65,24 +66,34 @@ func isolated(ctx context.Context, key string, r agent.Request, decisions <-chan
 	if resolved, err := filepath.EvalSymlinks(home); err != nil || resolved != home {
 		return unavailable
 	}
-	tmp, err := os.MkdirTemp("", "ag-broker-")
-	if err != nil {
-		return unavailable
+	var socket, ticket string
+	if profile != "" {
+		name, stop, err := editor.SubscriptionSocket(ctx)
+		if err != nil {
+			return SubscriptionUnavailable
+		}
+		defer stop()
+		socket = name
+	} else {
+		tmp, err := os.MkdirTemp("", "ag-broker-")
+		if err != nil {
+			return unavailable
+		}
+		defer os.RemoveAll(tmp)
+		socket = filepath.Join(tmp, "broker")
+		listener, err := net.Listen("unix", socket)
+		if err != nil {
+			return unavailable
+		}
+		ticket = nonce()
+		handler := broker(ctx, key, ticket, providerClient(), r.Preview)
+		if project {
+			handler = projectBroker(ctx, key, ticket, providerClient())
+		}
+		server := &http.Server{ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384, Handler: handler}
+		go server.Serve(listener)
+		defer server.Close()
 	}
-	defer os.RemoveAll(tmp)
-	socket := filepath.Join(tmp, "broker")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		return unavailable
-	}
-	ticket := nonce()
-	handler := broker(ctx, key, ticket, providerClient(), r.Preview)
-	if project {
-		handler = projectBroker(ctx, key, ticket, providerClient())
-	}
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384, Handler: handler}
-	go server.Serve(listener)
-	defer server.Close()
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return unavailable
@@ -103,9 +114,15 @@ func isolated(ctx context.Context, key string, r agent.Request, decisions <-chan
 	args := []string{"--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
 		"--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--ro-bind", exe, "/bridge",
-		"--ro-bind", socket, "/broker", "--bind", r.Folder, "/project", "--bind", home, "/home",
+		"--bind", r.Folder, "/project", "--bind", home, "/home",
 		"--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--chdir", "/project",
 		"--setenv", "HOME", "/home", "--setenv", "SHELL", "/bin/bash"}
+	if profile != "" {
+		runtime = []string{"--ro-bind", codexRoot, codexRoot, "--setenv", "PATH", codexRoot + "/bin:" + codexRoot + "/codex-path:/usr/bin:/bin", "--bind", profile, "/profile", "--setenv", "CODEX_HOME", "/profile", "--setenv", "AG_SUBSCRIPTION", "1", "--ro-bind", socket, "/provider.sock", "--ro-bind", "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/certs/ca-certificates.crt"}
+	}
+	if profile == "" {
+		args = append(args, "--ro-bind", socket, "/broker")
+	}
 	args = append(args, runtime...)
 	cmd := exec.CommandContext(ctx, "/usr/bin/bwrap", append(args, "/bridge", "-developer-worker")...)
 
@@ -123,7 +140,12 @@ func isolated(ctx context.Context, key string, r agent.Request, decisions <-chan
 	r.GitURL = ""
 	conn.SetDeadline(time.Now().Add(60 * time.Second))
 	if project {
-		client, err := codex.ConnectProject(conn, ticket)
+		var client *codex.Client
+		if profile != "" {
+			client, err = codex.ConnectSubscription(conn)
+		} else {
+			client, err = codex.ConnectProject(conn, ticket)
+		}
 		if err != nil {
 			return err
 		}
@@ -137,6 +159,12 @@ func isolated(ctx context.Context, key string, r agent.Request, decisions <-chan
 // The CLI expects a local HTTP endpoint. This bridge runs inside the private
 // network namespace and forwards only to the mounted, single-use broker.
 func IsolatedWorker() error {
+	if os.Getenv("AG_SUBSCRIPTION") == "1" {
+		cmd := subscriptionCommand()
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		return editor.RunProxyCommand(cmd)
+	}
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return unavailable

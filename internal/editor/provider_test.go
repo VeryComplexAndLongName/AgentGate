@@ -13,6 +13,7 @@ func TestProviderScope(t *testing.T) {
 		role, host string
 		allowed    bool
 	}{
+		{"subscription", "chatgpt.com:443", true}, {"subscription", "auth.openai.com:443", true}, {"subscription", "api.deepseek.com:443", false},
 		{"owner", "api.openai.com:443", true}, {"owner", "chatgpt.com:443", true}, {"owner", "auth.openai.com:443", true},
 		{"owner", "api.deepseek.com:443", true}, {"developer", "api.deepseek.com:443", true}, {"developer", "api.openai.com:443", false},
 		{"owner", "api.openai.com:80", false}, {"owner", "api.deepseek.com.invalid:443", false},

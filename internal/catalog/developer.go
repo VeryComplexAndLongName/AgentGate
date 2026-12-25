@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 )
 
@@ -79,4 +81,26 @@ func (s *chats) chatActor(id int64) (int64, error) {
 	err := s.db.QueryRow(`SELECT coalesce(d.uid,(SELECT id FROM users WHERE owner=1))
  FROM chats c LEFT JOIN developer_workspaces d ON d.workspace=c.workspace WHERE c.id=?`, id).Scan(&uid)
 	return uid, err
+}
+
+func (s *chats) personalPath(uid int64) string {
+	return filepath.Join(s.cfg.Data, "codex-profiles", fmt.Sprint(uid))
+}
+
+func (s *chats) personalClient(uid int64) (*codex.Client, error) {
+	if !s.cfg.codexReady() {
+		return nil, deepseek.SubscriptionUnavailable
+	}
+	return deepseek.ConnectSubscription(s.personalPath(uid))
+}
+
+func (s *chats) personalReady(uid int64) bool {
+	if s.cfg.personalAvailable != nil {
+		return s.cfg.personalAvailable(uid)
+	}
+	if !s.cfg.codexReady() {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(s.personalPath(uid), "auth.json"))
+	return err == nil && info.Mode().IsRegular()
 }

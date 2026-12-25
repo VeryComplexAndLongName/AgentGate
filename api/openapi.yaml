@@ -1085,7 +1085,7 @@ paths:
             {
               "200":
                 {
-                  "description": "ChatGPT connection or pending device challenge",
+                  "description": "Current coding user's ChatGPT connection or pending device challenge",
                   "content":
                     {
                       "application/json":
@@ -1108,7 +1108,7 @@ paths:
             {
               "200":
                 {
-                  "description": "Start device challenge or return active connection",
+                  "description": "Start a session-scoped device challenge for the current coding user or return their active connection",
                   "content":
                     {
                       "application/json":
@@ -1129,7 +1129,7 @@ paths:
           "security": [{ "session": [], "writeHeader": [] }],
           "responses":
             {
-              "204": { "description": "Disconnect or cancel login" },
+              "204": { "description": "Disconnect the current coding user or cancel their login" },
               "default": { "$ref": "#/components/responses/Error" },
             },
         },
@@ -1495,7 +1495,7 @@ components:
       }
     Message:
       {
-        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers use shared credentials and private workspaces. New owner Codex chats use the project key when configured.",
+        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers use private workspaces, individual ChatGPT connections for new Codex chats and shared DeepSeek. New owner Codex chats use the project key when configured.",
         "type": "object",
         "properties":
           {

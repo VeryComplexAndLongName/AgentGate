@@ -408,6 +408,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
       ],
     }),
   );
+  await dev.route("**/api/v1/codex", (route) =>
+    route.fulfill({ json: { account: {} } }),
+  );
   await dev.reload();
   await expect(dev.getByLabel("Coding agent")).toHaveValue("deepseek");
   await expect(
@@ -415,13 +418,8 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   ).toBeVisible();
   await dev.getByLabel("Coding agent").selectOption("codex");
   await expect(
-    dev.getByText(
-      "Ask the owner to configure the OpenAI project key and Codex worker.",
-    ),
-  ).toBeVisible();
-  await expect(
     dev.getByRole("button", { name: "Sign in with ChatGPT" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await dev.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(dev.getByRole("region", { name: "DeepSeek" })).toBeVisible();
   await expect(

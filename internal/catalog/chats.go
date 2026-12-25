@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -25,6 +26,7 @@ type Config struct {
 	admission                              func(string, string) string
 	isolationReady                         func() bool
 	codexReady                             func() bool
+	personalAvailable                      func(int64) bool
 	Git                                    repository.Config
 	Data, Root, Socket, DeepSocket, GitKey string
 }
@@ -42,20 +44,22 @@ type active struct {
 	preview        strings.Builder
 }
 type chats struct {
-	lastActor   int64
-	auth        *access
-	queue       []queuedTurn
-	retry       *time.Timer
-	accounts    *gitAccounts
-	gitBusy     bool
-	clone       cloneStatus
-	db          *sql.DB
-	cfg         Config
-	mu          sync.Mutex
-	run         *active
-	login       *codex.Device
-	loginCancel context.CancelFunc
-	accountMu   sync.Mutex
+	lastActor    int64
+	auth         *access
+	queue        []queuedTurn
+	retry        *time.Timer
+	accounts     *gitAccounts
+	gitBusy      bool
+	clone        cloneStatus
+	db           *sql.DB
+	cfg          Config
+	mu           sync.Mutex
+	run          *active
+	login        *codex.Device
+	loginUser    int64
+	loginSession []byte
+	loginCancel  context.CancelFunc
+	accountMu    sync.Mutex
 }
 
 func (s *chats) valid(path string) bool {
@@ -108,15 +112,25 @@ func (s *chats) folders(w http.ResponseWriter, r *http.Request) {
 func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 	s.accountMu.Lock()
 	defer s.accountMu.Unlock()
+	user, authErr := s.auth.current(r)
+	if authErr != nil || (!user.Owner && !user.Developer) {
+		fail(w, 403, "Coding access required.")
+		return
+	}
 	if s.cfg.Root == "" {
 		fail(w, 409, "Start AgentGate with -root to enable server coding.")
 		return
 	}
 	s.mu.Lock()
 	login := s.login
+	sameLogin := s.loginUser == user.ID && subtle.ConstantTimeCompare(s.loginSession, sessionID(r)) == 1
 	busy := s.run != nil || len(s.queue) > 0
 	s.mu.Unlock()
 	if login != nil {
+		if !sameLogin {
+			fail(w, 409, "Another sign-in is in progress.")
+			return
+		}
 		if r.URL.Path == "/api/v1/codex/logout" {
 			s.loginCancel()
 			w.WriteHeader(204)
@@ -129,7 +143,17 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Stop the current task before changing accounts.")
 		return
 	}
-	client, err := codex.Connect(s.cfg.Socket)
+	if user.Developer && busy {
+		fail(w, 409, "Wait for the current coding task to finish.")
+		return
+	}
+	var client *codex.Client
+	var err error
+	if user.Developer {
+		client, err = s.personalClient(user.ID)
+	} else {
+		client, err = codex.Connect(s.cfg.Socket)
+	}
 	if err != nil {
 		fail(w, 503, err.Error())
 		return
@@ -174,6 +198,8 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	s.mu.Lock()
 	s.login = &device
+	s.loginUser = user.ID
+	s.loginSession = sessionID(r)
 	s.loginCancel = cancel
 	s.mu.Unlock()
 	keep = true
@@ -183,6 +209,8 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 		client.WaitLogin(ctx, device.LoginID)
 		s.mu.Lock()
 		s.login = nil
+		s.loginSession = nil
+		s.loginUser = 0
 		s.mu.Unlock()
 	}()
 	respond(w, 200, codex.Object{"device": device})
@@ -314,7 +342,10 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 		in.Provider = "codex"
 		key, updated, err := s.accounts.providerKey(true)
 		if id == 0 {
-			projectAPI = owner.Developer || updated > 0 || err != nil
+			projectAPI = !owner.Developer && (updated > 0 || err != nil)
+		}
+		if owner.Developer && !projectAPI && !s.personalReady(owner.ID) {
+			return turnResult{}, &turnError{409, "Sign in with your own ChatGPT account under Agents before using Codex."}
 		}
 		if projectAPI && (err != nil || key == "" || !s.projectReady(owner.Developer)) {
 			return turnResult{}, &turnError{409, projectKeyError}
@@ -421,7 +452,11 @@ func (s *chats) execute(ctx context.Context, run *active, req chatagent.Request,
 		err = errors.New("Workspace changed before start")
 	} else if run.private != 0 {
 		if run.provider == "codex" {
-			err = deepseek.RunCodex(ctx, key, req, run.decisions)
+			if run.projectAPI {
+				err = deepseek.RunCodex(ctx, key, req, run.decisions)
+			} else {
+				err = deepseek.RunSubscription(ctx, s.personalPath(run.private), req, run.decisions)
+			}
 		} else {
 			err = deepseek.RunIsolated(ctx, key, req, run.decisions)
 		}
