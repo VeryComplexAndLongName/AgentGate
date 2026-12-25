@@ -99,6 +99,9 @@ func fail(w http.ResponseWriter, code int, msg string) {
 func dbError(w http.ResponseWriter) { fail(w, 500, "Could not access the workspace database.") }
 
 func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, error) {
+	if cfg.codexReady == nil {
+		cfg.codexReady = deepseek.CodexAvailable
+	}
 	if cfg.isolationReady == nil {
 		cfg.isolationReady = deepseek.IsolationAvailable
 	}
@@ -159,7 +162,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	})
 	mux.HandleFunc("GET /api/v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		if actor(r).Developer {
-			respond(w, 200, []agent{{ID: "deepseek", Name: "DeepSeek", Available: cfg.isolationReady()}})
+			respond(w, 200, []agent{{ID: "codex", Name: "OpenAI Codex", Available: cfg.codexReady()}, {ID: "deepseek", Name: "DeepSeek", Available: cfg.isolationReady()}})
 			return
 		}
 		agents := []agent{{ID: "codex", Name: "OpenAI Codex"}, {ID: "claude", Name: "Claude Code"}}

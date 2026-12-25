@@ -67,10 +67,16 @@ CREATE TABLE IF NOT EXISTS gitea_settings(
 ` + gitAccountSchema + `CREATE TABLE IF NOT EXISTS deepseek_key(
  id INTEGER PRIMARY KEY CHECK(id=1), encrypted BLOB NOT NULL, updated INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS openai_key(
+ id INTEGER PRIMARY KEY CHECK(id=1), encrypted BLOB NOT NULL, updated INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chats(
  id INTEGER PRIMARY KEY AUTOINCREMENT, workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
  remote TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, status TEXT NOT NULL,
  model TEXT NOT NULL, effort TEXT NOT NULL, updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_chats(
+ chat INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS deepseek_chats(
  chat INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE
@@ -465,7 +471,10 @@ func developerRoute(r *http.Request) bool {
 			(r.Method == "PUT" && strings.HasSuffix(path, "/editor/trust"))) {
 		return true
 	}
-	if path == "/api/v1/settings/deepseek/check" || path == "/api/v1/settings/deepseek" || path == "/api/v1/workspaces" || path == "/api/v1/chats" || path == "/api/v1/tasks" || path == "/api/v1/tasks/stop" {
+	if r.Method == "GET" && (path == "/api/v1/settings/deepseek" || path == "/api/v1/settings/openai") {
+		return true
+	}
+	if path == "/api/v1/workspaces" || path == "/api/v1/chats" || path == "/api/v1/tasks" || path == "/api/v1/tasks/stop" {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/chats/") || strings.HasPrefix(path, "/api/v1/tasks/") {

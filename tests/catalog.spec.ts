@@ -402,16 +402,34 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await expect(dev.getByRole("link", { name: "Agent settings" })).toBeVisible();
   await dev.route("**/api/v1/agents", (r) =>
     r.fulfill({
-      json: [{ id: "deepseek", name: "DeepSeek", available: true }],
+      json: [
+        { id: "deepseek", name: "DeepSeek", available: true },
+        { id: "codex", name: "OpenAI Codex", available: true },
+      ],
     }),
   );
   await dev.reload();
   await expect(dev.getByLabel("Coding agent")).toHaveValue("deepseek");
   await expect(
-    dev.getByRole("link", { name: "Set up DeepSeek in Settings" }),
+    dev.getByText("Ask the owner to configure DeepSeek."),
   ).toBeVisible();
+  await dev.getByLabel("Coding agent").selectOption("codex");
+  await expect(
+    dev.getByText(
+      "Ask the owner to configure the OpenAI project key and Codex worker.",
+    ),
+  ).toBeVisible();
+  await expect(
+    dev.getByRole("button", { name: "Sign in with ChatGPT" }),
+  ).toHaveCount(0);
   await dev.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(dev.getByRole("region", { name: "DeepSeek" })).toBeVisible();
+  await expect(
+    dev.getByRole("button", { name: "Set OpenAI project key" }),
+  ).toHaveCount(0);
+  await expect(
+    dev.getByRole("button", { name: "Add DeepSeek credentials" }),
+  ).toHaveCount(0);
   await expect(dev.getByRole("region", { name: "GitHub" })).toHaveCount(0);
   await expect(dev.getByRole("link", { name: "Users" })).toHaveCount(0);
   await dev.getByRole("link", { name: "All tasks", exact: true }).click();
@@ -423,6 +441,23 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await modal.locator("input").fill(process.cwd() + "/web");
   await modal.getByRole("button", { name: "Add workspace" }).click();
   await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Set OpenAI project key" }).click();
+  await page
+    .getByLabel("OpenAI project key", { exact: true })
+    .fill("fake-project-key");
+  await page.getByRole("button", { name: "Save project key" }).click();
+  await expect(
+    page.getByText("Shared project key saved.", { exact: false }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByText("Shared project key saved.", { exact: false }),
+  ).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Delete OpenAI project key" }).click();
+  await expect(
+    page.getByText("No project key configured.", { exact: false }),
+  ).toBeVisible();
   const ds = page.getByRole("region", { name: "DeepSeek" });
   await ds.getByRole("button", { name: "Add DeepSeek credentials" }).click();
   await modal.getByLabel("DeepSeek API key").fill("fake-key-for-browser-test");

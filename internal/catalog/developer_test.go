@@ -16,7 +16,7 @@ func TestDeveloperScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	cfg := Config{Data: dir, Root: dir, admission: func(string, string) string { return "Waiting for capacity." }, isolationReady: func() bool { return true }}
+	cfg := Config{Data: dir, Root: dir, admission: func(string, string) string { return "Waiting for capacity." }, codexReady: func() bool { return true }, isolationReady: func() bool { return true }}
 	h, err := Handler(db, fstest.MapFS{}, addr, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -49,8 +49,16 @@ func TestDeveloperScope(t *testing.T) {
 	}
 	const turn = `{"workspace":2,"message":"private","provider":"deepseek","model":"deepseek-flash","effort":"low"}`
 	admin.do("PUT", "settings/deepseek", `{"token":"owner-key"}`, 204)
-	dev.do("POST", "chats", turn, 409)
-	dev.do("PUT", "settings/deepseek", `{"token":"test-personal-key"}`, 204)
+	dev.do("PUT", "settings/deepseek", `{"token":"test-personal-key"}`, 403)
+	dev.do("DELETE", "settings/deepseek", "", 403)
+	dev.do("POST", "settings/deepseek/check", "{}", 403)
+	dev.do("PUT", "settings/openai", `{"token":"test-key"}`, 403)
+	dev.do("POST", "chats", `{"workspace":2,"provider":"codex","message":"test"}`, 409)
+	admin.do("PUT", "settings/openai", `{"token":"project-key"}`, 204)
+	if strings.Contains(dev.do("GET", "settings/openai", "", 200), "project-key") {
+		t.Fatal("key leak")
+	}
+	dev.do("DELETE", "settings/openai", "", 403)
 	dev.do("POST", "settings/deepseek/copy", "{}", 403)
 	dev.do("POST", "chats", strings.Replace(turn, "workspace\":2", "workspace\":1", 1), 400)
 	dev.do("POST", "chats", turn, 202)
@@ -69,6 +77,10 @@ func TestDeveloperScope(t *testing.T) {
 		t.Fatal(got)
 	}
 	admin.do("GET", "chats/2/events", "", 200)
+	dev.do("POST", "chats", `{"workspace":2,"provider":"codex","message":"test"}`, 202)
+	dev.do("POST", "tasks/4/stop", "{}", 204)
+	admin.do("DELETE", "settings/openai", "", 204)
+	dev.do("POST", "chats/4/messages", `{"message":"test"}`, 409)
 	admin.do("POST", "chats/2/messages", turn, 404)
 	admin.do("PATCH", "users/2", `{"disabled":true}`, 409)
 	admin.do("POST", "tasks/3/stop", "{}", 204)

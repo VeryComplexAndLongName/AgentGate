@@ -14,3 +14,8 @@ func RunIsolated(context.Context, string, agent.Request, <-chan agent.Decision) 
 	return errors.New("Developer coding requires Linux isolation.")
 }
 func IsolatedWorker() error { return errors.New("Developer coding requires Linux isolation.") }
+
+func CodexAvailable() bool { return false }
+func RunCodex(context.Context, string, agent.Request, <-chan agent.Decision) error {
+	return errors.New("Developer coding requires Linux isolation.")
+}

@@ -7,13 +7,11 @@ Offer DeepSeek as an optional coding provider while preserving personal Codex se
 ## Requirements
 
 ### Requirement: DeepSeek key
-
-The owner and each Developer SHALL manage only their own encrypted DeepSeek API key. Settings reads and agent processes SHALL NOT receive the persistent plaintext key.
+The owner SHALL manage the shared encrypted DeepSeek API key. Settings reads and agent processes SHALL NOT receive the persistent plaintext key.
 
 #### Scenario: Key management
-
-- **WHEN** a user saves, replaces or deletes the key
-- **THEN** that user's subsequent DeepSeek tasks use the current setting and Git accounts are unaffected
+- **WHEN** the owner saves, replaces or deletes the key
+- **THEN** subsequent DeepSeek tasks use the current setting and Git accounts are unaffected
 
 ### Requirement: Provider-bound conversations
 
