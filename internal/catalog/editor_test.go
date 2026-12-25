@@ -65,6 +65,8 @@ func TestEditorAccess(t *testing.T) {
 	dev.do("PUT", "workspaces/1/editor/trust", `{"trusted":false}`, 404)
 	admin.do("PUT", "workspaces/2/editor/trust", `{"trusted":false}`, 404)
 	admin.do("PUT", "workspaces/1/editor/trust", `{"trusted":false}`, 204)
+	admin.do("POST", "workspaces/1/editor", `{"agents":true}`, 403)
+	admin.do("POST", "workspaces/1/editor", `{"agents":true,"workspace":2}`, 400)
 	if !strings.Contains(admin.do("GET", "workspaces", "", 200), `"editorTrusted":false`) || !strings.Contains(dev.do("GET", "workspaces", "", 200), `"editorTrusted":true`) {
 		t.Fatal("trust not scoped")
 	}

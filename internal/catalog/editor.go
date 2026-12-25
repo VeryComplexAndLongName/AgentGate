@@ -23,6 +23,7 @@ type editorGateway struct {
 	sessions      map[string]*editorSession
 }
 type editorGrant struct {
+	agents    bool
 	user      account
 	login     []byte
 	workspace int64
@@ -134,6 +135,14 @@ func (g *editorGateway) issue(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Workspace unavailable.")
 		return
 	}
+	var input struct{ Agents bool }
+	if r.ContentLength != 0 && !decode(w, r, &input) {
+		return
+	}
+	if input.Agents && !project.Trusted {
+		fail(w, 403, "Trust this repository before enabling agents.")
+		return
+	}
 	ticket := token()
 	g.mu.Lock()
 	if len(g.grants) >= 64 {
@@ -141,7 +150,7 @@ func (g *editorGateway) issue(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "Too many editor requests.")
 		return
 	}
-	g.grants[ticket] = editorGrant{user: u, login: sessionID(r), workspace: id, project: project}
+	g.grants[ticket] = editorGrant{agents: input.Agents, user: u, login: sessionID(r), workspace: id, project: project}
 	g.mu.Unlock()
 	time.AfterFunc(30*time.Second, func() { g.mu.Lock(); delete(g.grants, ticket); g.mu.Unlock() })
 	respond(w, 201, map[string]string{"ticket": ticket})
@@ -189,7 +198,7 @@ func (g *editorGateway) start(ctx context.Context, grant editorGrant) (*editorSe
 	}
 	g.mu.Lock()
 	for _, s := range g.sessions {
-		if s.ctx.Err() == nil && s.project == grant.project && s.workspace == grant.workspace && s.user == grant.user && subtle.ConstantTimeCompare(s.login, grant.login) == 1 {
+		if s.ctx.Err() == nil && s.agents == grant.agents && s.project == grant.project && s.workspace == grant.workspace && s.user == grant.user && subtle.ConstantTimeCompare(s.login, grant.login) == 1 {
 			g.mu.Unlock()
 			return s, nil
 		}
@@ -203,7 +212,9 @@ func (g *editorGateway) start(ctx context.Context, grant editorGrant) (*editorSe
 	if start == nil {
 		start = editor.Start
 	}
-	worker, err := start(ctx, grant.project, grant.user.Developer)
+	project := grant.project
+	project.Agents = grant.agents
+	worker, err := start(ctx, project, grant.user.Developer)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +225,14 @@ func (g *editorGateway) start(ctx context.Context, grant editorGrant) (*editorSe
 	s := &editorSession{editorGrant: grant, id: token(), secret: token(), worker: worker}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.proxy = s.reverseProxy(g.host)
+	if grant.agents {
+		if worker.ServeAgents == nil {
+			s.cancel()
+			worker.Close()
+			return nil, editor.ErrUnavailable
+		}
+		go worker.ServeAgents(g.agentHandler(s))
+	}
 	g.mu.Lock()
 	g.sessions[s.id] = s
 	g.mu.Unlock()

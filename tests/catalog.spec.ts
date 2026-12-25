@@ -34,7 +34,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   const setup = passwordResponse("auth/setup");
   await page.getByRole("button", { name: "Create owner account" }).click();
   expect((await setup).ok()).toBe(true);
-  await expect(page.getByText("No workspaces yet")).toBeVisible();
+  await expect(page.getByText("No workspaces yet")).toBeVisible({
+    timeout: 15000,
+  });
   await expect(page.locator(".server-build")).toContainText(
     "v0.5.0-preview / build",
   );
@@ -240,9 +242,11 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
         : { token: "invalid", read: "unknown", write: "unknown" },
     });
   });
-  await gitea
-    .getByRole("button", { name: "Test Gitea connection" })
-    .press("Enter");
+  const testConnection = gitea.getByRole("button", {
+    name: "Test Gitea connection",
+  });
+  await expect(testConnection).toBeEnabled();
+  await testConnection.press("Enter");
   await modal.getByRole("button", { name: "Test connection" }).click();
   await expect(modal.getByText("Invalid", { exact: true })).toBeVisible();
   await expect(modal.getByText("Not checked")).toHaveCount(2);

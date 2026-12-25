@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CodeXml } from "lucide-react";
+import { CodeXml, MessagesSquare } from "lucide-react";
 import { label, message, RequestError, send, type Workspace } from "./api";
 
 export function EditorButton({ workspace }: { workspace: Workspace }) {
@@ -7,7 +7,14 @@ export function EditorButton({ workspace }: { workspace: Workspace }) {
   const [error, setError] = useState("");
   const title = "Open in VS Code: " + label(workspace.path);
 
-  async function open() {
+  async function open(agents = false) {
+    if (
+      agents &&
+      !window.confirm(
+        "Allow this VS Code session to use your AgentGate agents? Project scripts and extensions can submit paid requests and edit this repository. Only continue for trusted code.",
+      )
+    )
+      return;
     const tab = window.open("about:blank", "_blank");
     if (!tab) {
       setError("Allow pop-ups to open VS Code in a new tab.");
@@ -21,6 +28,7 @@ export function EditorButton({ workspace }: { workspace: Workspace }) {
     try {
       const { ticket } = await send<{ ticket: string }>(
         "workspaces/" + workspace.id + "/editor",
+        { agents },
       );
       const form = tab.document.createElement("form");
       form.method = "post";
@@ -47,10 +55,21 @@ export function EditorButton({ workspace }: { workspace: Workspace }) {
         title={title}
         aria-label={title}
         disabled={busy}
-        onClick={open}
+        onClick={() => open()}
       >
         <CodeXml />
       </button>
+      {workspace.editorTrusted !== false && (
+        <button
+          className="icon"
+          title={"Open in VS Code with agents: " + label(workspace.path)}
+          aria-label={"Open in VS Code with agents: " + label(workspace.path)}
+          disabled={busy}
+          onClick={() => open(true)}
+        >
+          <MessagesSquare />
+        </button>
+      )}
       {error && <p role="alert">{error}</p>}
     </>
   );

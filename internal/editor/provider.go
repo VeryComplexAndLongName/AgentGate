@@ -125,6 +125,11 @@ func Bridge(args []string) error {
 	if len(args) == 0 || args[0] != "/editor/bin/code-server" {
 		return ErrUnavailable
 	}
+	if _, err := os.Stat("/agents.sock"); err == nil {
+		if err := installExtension(); err != nil {
+			return err
+		}
+	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
