@@ -18,7 +18,7 @@ import (
 // The control connection stays open for the life of the systemd instance.
 // Pin the socket inode rather than resolving a path writable by the sandbox
 // on every HTTP and WebSocket connection.
-func start(ctx context.Context, activation, role, folder string) (*Worker, error) {
+func start(ctx context.Context, activation, role string, project Project) (*Worker, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", activation)
 	if err != nil {
 		return nil, err
@@ -29,7 +29,7 @@ func start(ctx context.Context, activation, role, folder string) (*Worker, error
 		}
 	}()
 	conn.SetDeadline(time.Now().Add(20 * time.Second))
-	if err = json.NewEncoder(conn).Encode(folder); err != nil {
+	if err = json.NewEncoder(conn).Encode(project); err != nil {
 		return nil, err
 	}
 	path, err := bufio.NewReader(io.LimitReader(conn, 256)).ReadString('\n')
@@ -77,14 +77,15 @@ func Run(role, root string) error {
 	if role != "owner" && role != "developer" {
 		return ErrUnavailable
 	}
-	var folder string
-	if json.NewDecoder(io.LimitReader(os.Stdin, 8192)).Decode(&folder) != nil {
+	var project Project
+	if json.NewDecoder(io.LimitReader(os.Stdin, 8192)).Decode(&project) != nil {
 		return ErrUnavailable
 	}
-	return run(root, folder, os.Getenv("RUNTIME_DIRECTORY"), runtimeDir, os.Stdin, os.Stdout)
+	return run(role, root, project, os.Getenv("RUNTIME_DIRECTORY"), runtimeDir, os.Stdin, os.Stdout)
 }
 
-func run(root, folder, bridge, runtime string, control io.Reader, ready io.Writer) error {
+func run(role, root string, selected Project, bridge, runtime string, control io.Reader, ready io.Writer) error {
+	folder := selected.Folder
 	rel, err := filepath.Rel(root, folder)
 	if err != nil || !filepath.IsAbs(root) || rel == "." || !filepath.IsLocal(rel) || !filepath.IsAbs(bridge) {
 		return ErrUnavailable
@@ -109,6 +110,15 @@ func run(root, folder, bridge, runtime string, control io.Reader, ready io.Write
 	defer cancel()
 	disconnected := make(chan struct{})
 	go func() { io.Copy(io.Discard, control); close(disconnected); cancel() }()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	socket, closeProxy, err := providerSocket(ctx, role)
+	if err != nil {
+		return err
+	}
+	defer closeProxy()
 	cmd := exec.CommandContext(ctx, "/usr/bin/bwrap",
 		"--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--clearenv",
 		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
@@ -116,9 +126,15 @@ func run(root, folder, bridge, runtime string, control io.Reader, ready io.Write
 		"--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/home", "--chdir", "/project",
 		"--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/home", "--setenv", "SHELL", "/bin/bash",
 		"--setenv", "LANG", "C.UTF-8", "--setenv", "USER", "editor",
-		"/editor/bin/code-server", "--socket", "/bridge/editor.sock", "--socket-mode", "0660", "--auth", "none",
+		"--ro-bind", exe, "/agentgate",
+		"--ro-bind", socket, "/provider.sock",
+		"--ro-bind", "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/certs/ca-certificates.crt",
+		"/agentgate", "-editor-bridge", "--", "/editor/bin/code-server", "--socket", "/bridge/editor.sock", "--socket-mode", "0660", "--auth", "none",
 		"--disable-proxy", "--disable-telemetry", "--disable-update-check", "--disable-file-cache", "--enable-remote-storage",
 		"--idle-timeout-seconds", "1200", "--user-data-dir", "/home/data", "--extensions-dir", "/home/extensions", "/project")
+	if selected.Trusted {
+		cmd.Args = append(cmd.Args, "--disable-workspace-trust")
+	}
 	cmd.ExtraFiles = []*os.File{project}
 	cmd.Stderr = os.Stderr
 	if err = cmd.Start(); err != nil {

@@ -350,6 +350,21 @@
 .workbench .workspace-list li .grow {
   flex-basis: 100%;
 }
+.workbench .editor-trust {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--text);
+}
+.workbench .editor-trust label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.workbench .editor-trust input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 .workbench .workspace-list .tile {
   display: none;
 }

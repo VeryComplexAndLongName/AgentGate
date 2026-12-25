@@ -36,8 +36,8 @@ func TestEditorAccess(t *testing.T) {
 	}))
 	defer upstream.Close()
 	cfg := Config{Data: dir, Root: dir, editorReady: func() bool { return ready },
-		startEditor: func(ctx context.Context, folder string, dev bool) (*editor.Worker, error) {
-			if !dev || folder != filepath.Join(dir, "developers", "2", "mine", "project") {
+		startEditor: func(ctx context.Context, project editor.Project, dev bool) (*editor.Worker, error) {
+			if !dev || !project.Trusted || project.Folder != filepath.Join(dir, "developers", "2", "mine", "project") {
 				t.Fatal("wrong workspace")
 			}
 			return &editor.Worker{Dial: func(ctx context.Context) (net.Conn, error) {
@@ -62,12 +62,20 @@ func TestEditorAccess(t *testing.T) {
 	dev.do("POST", "auth/login", `{"name":"dev","password":"testing-only-123"}`, 200)
 	dev.do("POST", "workspaces", `{"path":"mine","agent":"deepseek"}`, 201)
 	dev.do("POST", "workspaces/1/editor", "{}", 404)
+	dev.do("PUT", "workspaces/1/editor/trust", `{"trusted":false}`, 404)
+	admin.do("PUT", "workspaces/2/editor/trust", `{"trusted":false}`, 404)
+	admin.do("PUT", "workspaces/1/editor/trust", `{"trusted":false}`, 204)
+	if !strings.Contains(admin.do("GET", "workspaces", "", 200), `"editorTrusted":false`) || !strings.Contains(dev.do("GET", "workspaces", "", 200), `"editorTrusted":true`) {
+		t.Fatal("trust not scoped")
+	}
+	dev.do("PUT", "workspaces/2/editor/trust", `{}`, 400)
 	admin.do("POST", "workspaces/2/editor", "{}", 404)
 	const viewer = `{"name":"viewer","password":"testing-only-123"}`
 	admin.do("POST", "users", viewer, 201)
 	reader := &browser{t: t, h: h}
 	reader.do("POST", "auth/login", viewer, 200)
 	reader.do("POST", "workspaces/1/editor", "{}", 403)
+	reader.do("PUT", "workspaces/1/editor/trust", `{"trusted":true}`, 403)
 	var result struct{ Ticket string }
 	if err := json.Unmarshal([]byte(dev.do("POST", "workspaces/2/editor", "{}", 201)), &result); err != nil || result.Ticket == "" {
 		t.Fatal("missing launch grant")
@@ -110,11 +118,18 @@ func TestEditorAccess(t *testing.T) {
 	view(nil, origin, 403)
 	view(cookie, "http://foreign.test", 403)
 	view(cookie, origin, 200)
+	dev.do("PUT", "workspaces/2/editor/trust", `{"trusted":false}`, 409)
+	view(cookie, origin, 200)
+	dev.do("PUT", "workspaces/2/editor/trust", `{"trusted":false,"confirm":true}`, 204)
 	dev.do("POST", "auth/logout", "{}", 204)
+	dev.do("POST", "auth/login", `{"name":"dev","password":"testing-only-123"}`, 200)
+	if !strings.Contains(dev.do("GET", "workspaces", "", 200), `"editorTrusted":false`) {
+		t.Fatal("trust was not preserved")
+	}
 	view(cookie, origin, 403)
 	select {
 	case <-stopped:
 	case <-time.After(2 * time.Second):
-		t.Fatal("worker retained after logout")
+		t.Fatal("worker retained after revocation")
 	}
 }

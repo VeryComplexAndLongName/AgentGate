@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CodeXml } from "lucide-react";
-import { label, message, send, type Workspace } from "./api";
+import { label, message, RequestError, send, type Workspace } from "./api";
 
 export function EditorButton({ workspace }: { workspace: Workspace }) {
   const [busy, setBusy] = useState(false);
@@ -53,5 +53,50 @@ export function EditorButton({ workspace }: { workspace: Workspace }) {
       </button>
       {error && <p role="alert">{error}</p>}
     </>
+  );
+}
+
+export function EditorTrust({
+  workspace,
+  refresh,
+}: {
+  workspace: Workspace;
+  refresh: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save(trusted: boolean) {
+    setBusy(true);
+    setError("");
+    const path = "workspaces/" + workspace.id + "/editor/trust";
+    try {
+      try {
+        await send(path, { trusted }, "PUT");
+      } catch (e) {
+        if (!(e instanceof RequestError) || e.status !== 409) throw e;
+        if (!confirm(e.message)) return;
+        await send(path, { trusted, confirm: true }, "PUT");
+      }
+      await refresh();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="editor-trust">
+      <label title="Allow VS Code to run tasks and extensions from this repository.">
+        <input
+          type="checkbox"
+          checked={workspace.editorTrusted !== false}
+          disabled={busy}
+          onChange={(e) => save(e.target.checked)}
+        />
+        Trust this repository in VS Code
+      </label>
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }

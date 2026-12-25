@@ -91,7 +91,7 @@ func (s *chats) finishClone(cfg repository.Config, in repository.Request, dest s
 	if !s.valid(dest) {
 		return
 	}
-	w := workspace{Path: dest, Agent: "codex"}
+	w := workspace{Path: dest, Agent: "codex", EditorTrusted: true}
 	if err = s.db.QueryRow("INSERT INTO workspaces(path,agent,path_key) VALUES(?,?,?) RETURNING id", dest, w.Agent, pathKey(dest)).Scan(&w.ID); err != nil {
 		return
 	}

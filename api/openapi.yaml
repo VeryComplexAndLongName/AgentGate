@@ -53,6 +53,28 @@ paths:
                   tools: { type: object, additionalProperties: { type: boolean } }
                   checked: { type: integer }
         default: { $ref: "#/components/responses/Error" }
+  /workspaces/{id}/editor/trust:
+    put:
+      operationId: setEditorTrust
+      description: Save the current user's trust for this registration. A change closes active editors for that user and workspace only after confirmation.
+      security: [{ session: [], writeHeader: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [trusted]
+              properties:
+                trusted: { type: boolean }
+                confirm: { type: boolean, default: false }
+      responses:
+        "204": { description: Preference saved }
+        "409": { description: Confirm closing the active editor before changing trust. }
+        default: { $ref: "#/components/responses/Error" }
   /workspaces/{id}/editor:
     post:
       operationId: openProjectEditor
@@ -1582,6 +1604,7 @@ components:
           required: [id]
           properties:
             id: { type: integer, minimum: 1 }
+            editorTrusted: { type: boolean, default: true, description: Per-user VS Code trust preference for this registration. }
   responses:
     ProjectCheck:
       description: Current project and optional CLI report
