@@ -18,6 +18,92 @@ import (
 	"github.com/VeryComplexAndLongName/AgentGate/internal/editor"
 )
 
+func TestOwnerEditorConnection(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(filepath.Join(dir, "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	available := true
+	cfg := Config{Data: dir, Root: dir, editorReady: func() bool { return true }, ownerProjectReady: func() bool { return available }, admission: func(string, string) string { return "waiting" }}
+	h, err := Handler(db, fstest.MapFS{}, addr, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := owner(t, h, dir)
+	folder := filepath.Join(dir, "project")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	admin.do("POST", "workspaces", fmt.Sprintf(`{"path":%q,"agent":"codex"}`, folder), 201)
+	admin.do("PUT", "settings/openai", `{"token":"test-project-key"}`, 204)
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(admin.cookie)
+	login := sessionID(r)
+	auth := &access{db: db}
+	u, err := auth.currentDigest(login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := &chats{auth: auth, db: db, cfg: cfg, accounts: &gitAccounts{db: db, cfg: cfg}}
+	g := jobs.editorGateway(addr)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	handle := g.agentHandler(&editorSession{ctx: ctx, cancel: cancel, editorGrant: editorGrant{user: u, login: login, agents: true, workspace: 1, project: g.project(u, 1)}})
+	if info := handle(editor.Prompt{Action: "providers"}); !info.Owner || !info.ProjectAvailable || len(info.Providers) != 2 {
+		t.Fatal(info)
+	}
+	p := editor.Prompt{Action: "send", Provider: "codex", Message: "hello"}
+	for _, choice := range []string{"", "subscription", "project"} {
+		p.Connection = choice
+		p.Chat = 0
+		reply := handle(p)
+		if reply.Status != "queued" || reply.Chat == 0 {
+			t.Fatal(reply)
+		}
+		var project bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM project_chats WHERE chat=?)", reply.Chat).Scan(&project); err != nil || project != (choice == "project") {
+			t.Fatal("unexpected project route", choice, err)
+		}
+		p.Chat = reply.Chat
+		p.Connection = "project"
+		if reply := handle(p); reply.Error == "" {
+			t.Fatal("accepted a connection override during chat")
+		}
+		jobs.mu.Lock()
+		jobs.interrupt(p.Chat)
+		jobs.mu.Unlock()
+		p.Connection = ""
+		if reply := handle(p); reply.Status != "queued" || reply.Chat != p.Chat {
+			t.Fatal(reply)
+		}
+		jobs.mu.Lock()
+		route := jobs.queue[0].projectAPI
+		jobs.interrupt(p.Chat)
+		jobs.mu.Unlock()
+		if route != project {
+			t.Fatal("route changed on continuation")
+		}
+	}
+	p.Chat = 0
+	available = false
+	p.Connection = "project"
+	if reply := handle(p); reply.Error == "" || reply.Chat != 0 {
+		t.Fatal("unavailable project route accepted")
+	}
+	if info := handle(editor.Prompt{Action: "providers"}); info.ProjectAvailable {
+		t.Fatal(info)
+	}
+	p.Connection = "invalid"
+	if reply := handle(p); reply.Error == "" {
+		t.Fatal("accepted invalid connection")
+	}
+	if key, _, err := jobs.accounts.providerKey(true); err != nil || key != "test-project-key" {
+		t.Fatal("key changed")
+	}
+}
+
 func TestEditorAccess(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Open(filepath.Join(dir, "db"))
@@ -104,6 +190,12 @@ func TestEditorAccess(t *testing.T) {
 	case handle = <-handlers:
 	case <-time.After(2 * time.Second):
 		t.Fatal("missing agent handler")
+	}
+	if info := handle(editor.Prompt{Action: "providers"}); info.Owner || info.ProjectAvailable || len(info.Providers) != 2 {
+		t.Fatal(info)
+	}
+	if reply := handle(editor.Prompt{Action: "send", Provider: "codex", Connection: "project", Message: "hello"}); reply.Error == "" || reply.Chat != 0 {
+		t.Fatal(reply)
 	}
 	prompt := editor.Prompt{Action: "send", Provider: "deepseek", Message: "hello"}
 	for range 2 {
