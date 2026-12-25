@@ -26,6 +26,7 @@ func TestEditorAccess(t *testing.T) {
 	}
 	defer db.Close()
 	ready := false
+	handlers := make(chan func(editor.Prompt) editor.Reply, 1)
 	stopped := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
@@ -35,12 +36,12 @@ func TestEditorAccess(t *testing.T) {
 		fmt.Fprint(w, r.URL.RequestURI())
 	}))
 	defer upstream.Close()
-	cfg := Config{Data: dir, Root: dir, editorReady: func() bool { return ready },
+	cfg := Config{Data: dir, Root: dir, isolationReady: func() bool { return true }, admission: func(string, string) string { return "Waiting for capacity." }, editorReady: func() bool { return ready },
 		startEditor: func(ctx context.Context, project editor.Project, dev bool) (*editor.Worker, error) {
 			if !dev || !project.Trusted || project.Folder != filepath.Join(dir, "developers", "2", "mine", "project") {
 				t.Fatal("wrong workspace")
 			}
-			return &editor.Worker{Dial: func(ctx context.Context) (net.Conn, error) {
+			return &editor.Worker{ServeAgents: func(handle func(editor.Prompt) editor.Reply) { handlers <- handle }, Dial: func(ctx context.Context) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "tcp", upstream.Listener.Addr().String())
 			}, Close: func() { close(stopped) }}, nil
 		}}
@@ -79,7 +80,7 @@ func TestEditorAccess(t *testing.T) {
 	reader.do("POST", "workspaces/1/editor", "{}", 403)
 	reader.do("PUT", "workspaces/1/editor/trust", `{"trusted":true}`, 403)
 	var result struct{ Ticket string }
-	if err := json.Unmarshal([]byte(dev.do("POST", "workspaces/2/editor", "{}", 201)), &result); err != nil || result.Ticket == "" {
+	if err := json.Unmarshal([]byte(dev.do("POST", "workspaces/2/editor", `{"agents":true}`, 201)), &result); err != nil || result.Ticket == "" {
 		t.Fatal("missing launch grant")
 	}
 	const origin = "http://127.0.0.2:8787"
@@ -97,6 +98,25 @@ func TestEditorAccess(t *testing.T) {
 	open("http://foreign.test", 403)
 	redirect := open("http://"+addr, 303)
 	open("http://"+addr, 403)
+	admin.do("PUT", "settings/deepseek", `{"token":"test-key"}`, 204)
+	var handle func(editor.Prompt) editor.Reply
+	select {
+	case handle = <-handlers:
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing agent handler")
+	}
+	prompt := editor.Prompt{Action: "send", Provider: "deepseek", Message: "hello"}
+	for range 2 {
+		reply := handle(prompt)
+		if reply.Error != "" || reply.Status != "queued" || reply.Chat == 0 {
+			t.Fatal(reply)
+		}
+		prompt.Chat = reply.Chat
+		dev.do("POST", fmt.Sprintf("chats/%d/interrupt", reply.Chat), "{}", 204)
+	}
+	if chats := dev.do("GET", "chats", "", 200); !strings.Contains(chats, `"model":"deepseek-flash"`) || !strings.Contains(chats, `"effort":"high"`) {
+		t.Fatal(chats)
+	}
 	cookie := redirect.Result().Cookies()[0]
 	if !cookie.HttpOnly || cookie.Path == "/" || strings.Contains(redirect.Header().Get("Location"), result.Ticket) {
 		t.Fatal("unsafe editor grant")
