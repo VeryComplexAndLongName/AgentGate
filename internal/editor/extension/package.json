@@ -1,0 +1,24 @@
+{
+  "name": "chat",
+  "publisher": "agentgate",
+  "displayName": "AgentGate",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      {
+        "command": "agentgate.chat",
+        "title": "AgentGate: Open Agent Chat"
+      }
+    ]
+  }
+}
