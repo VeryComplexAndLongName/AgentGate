@@ -191,16 +191,25 @@
   margin: 0;
   font-size: 15px;
 }
-.workspace-summary div {
-  display: flex;
+.workspace-summary a {
   flex-direction: column-reverse;
+  align-items: start;
+  gap: 0;
+  border-radius: 4px;
 }
-.workspace-summary dd {
+.workspace-summary a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.workspace-summary a span:last-child {
   margin: 0;
   font-size: 25px;
   font-weight: 300;
   color: var(--title);
   font-variant-numeric: tabular-nums;
+}
+.workspace-summary a:hover span:last-child {
+  color: var(--accent);
 }
 .workbench .workspace-page .intro .art {
   width: 100%;
@@ -230,11 +239,11 @@
     gap: 4px 16px;
     font-size: 13px;
   }
-  .workspace-summary div {
+  .workspace-summary a {
     flex-direction: row;
     gap: 5px;
   }
-  .workspace-summary dd {
+  .workspace-summary a span:last-child {
     font-size: inherit;
     font-weight: 600;
   }

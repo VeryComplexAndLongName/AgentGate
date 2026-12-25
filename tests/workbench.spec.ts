@@ -131,10 +131,27 @@ test("server layout, project checks and deployment review", async ({
   expect(panel!.y).toBe(chat!.y);
   expect(panel!.x).toBeGreaterThan(chat!.x + chat!.width);
   const hero = page.locator(".workspace-page .hero");
-  await expect(hero.locator("dd")).toHaveText(["1", "0", "1/1"]);
+  await expect(hero.locator(".workspace-summary a span:last-child")).toHaveText(
+    ["1", "0", "1/1"],
+  );
   expect((await hero.boundingBox())!.height).toBe(124);
   await expect(hero.locator(".art")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("workspace.png") });
+  await hero.locator(".workspace-summary a span:last-child").nth(1).click();
+  const status = page.getByLabel("Task status");
+  await expect(status).toHaveValue("running");
+  await expect(page.getByText("No matching tasks")).toBeVisible();
+  await page.reload();
+  await expect(status).toHaveValue("running");
+  await status.selectOption("");
+  await expect(status).toHaveValue("");
+  await hero.getByRole("link", { name: "Workspaces 1" }).click();
+  await expect(page.locator(".workspace-list")).toBeVisible();
+  await hero.getByRole("link", { name: "Agents available 1/1" }).press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Agents", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "AgentGate Workbench" }).click();
   await page.getByRole("link", { name: "Resources", exact: true }).click();
   await expect(page.getByText("OpenSpec Workbench detected")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("resources.png") });
