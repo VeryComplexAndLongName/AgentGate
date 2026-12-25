@@ -102,6 +102,9 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	if cfg.codexReady == nil {
 		cfg.codexReady = deepseek.CodexAvailable
 	}
+	if cfg.ownerProjectReady == nil {
+		cfg.ownerProjectReady = deepseek.OwnerProjectReady
+	}
 	if cfg.isolationReady == nil {
 		cfg.isolationReady = deepseek.IsolationAvailable
 	}

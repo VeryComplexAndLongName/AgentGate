@@ -10,8 +10,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
 )
 
 const deepBinding = "agentgate/deepseek/v1/https://api.deepseek.com"
@@ -59,7 +57,7 @@ func (g *gitAccounts) keyRoutes(m *http.ServeMux, project bool) {
 		if project {
 			enabled = g.cfg.codexReady()
 			if !actor(r).Developer {
-				enabled = deepseek.OwnerProjectReady()
+				enabled = g.cfg.ownerProjectReady()
 			}
 		} else if !actor(r).Developer {
 			info, e := os.Stat(g.cfg.DeepSocket)

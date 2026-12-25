@@ -22,6 +22,13 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 		}
 		jobs := g.jobs
 		switch p.Action {
+		case "providers":
+			reply := editor.Reply{Providers: []string{"codex", "deepseek"}, Owner: s.user.Owner}
+			if reply.Owner {
+				key, _, err := jobs.accounts.providerKey(true)
+				reply.ProjectAvailable = err == nil && key != "" && jobs.projectReady(false)
+			}
+			return reply
 		case "send":
 			if p.Provider != "codex" && p.Provider != "deepseek" {
 				return editor.Reply{Error: "Choose an agent."}
@@ -31,11 +38,17 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 				id = strconv.FormatInt(p.Chat, 10)
 			}
 			input := turnInput{Workspace: s.workspace, Message: p.Message, Provider: p.Provider}
-			if p.Provider == "codex" && s.user.Developer && p.Chat == 0 && !jobs.personalReady(s.user.ID) {
-				return editor.Reply{Error: "Sign in with ChatGPT under Agents in AgentGate."}
+			if p.Connection != "" && (p.Provider != "codex" || p.Chat != 0) {
+				return editor.Reply{Error: "Choose a connection only for a new Codex chat."}
+			}
+			if p.Provider == "codex" && p.Chat == 0 {
+				input.editorConnection = p.Connection
+				if input.editorConnection == "" {
+					input.editorConnection = "subscription"
+				}
 			}
 			if p.Provider == "deepseek" {
-				// The editor offers agent selection only. Match the web chat defaults.
+				// Match the web chat defaults for DeepSeek.
 				input.Model, input.Effort = "deepseek-flash", "high"
 			}
 			result, err := jobs.submit(s.login, id, input)

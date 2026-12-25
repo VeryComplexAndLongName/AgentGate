@@ -79,14 +79,18 @@ exports.activate = (context) => {
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'">
  <style nonce="${nonce}">
  body{display:flex;flex-direction:column;height:100vh;margin:0;padding:12px;box-sizing:border-box;gap:10px}
- header,footer{display:flex;gap:8px;align-items:center}
+ header,footer{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
  main{flex:1;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
  article{padding:10px 0;border-bottom:1px solid var(--vscode-panel-border)}
  textarea,select,button{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);padding:6px;font:inherit}
  textarea{resize:vertical}button{background:var(--vscode-button-background);color:var(--vscode-button-foreground);cursor:pointer}button:disabled{opacity:.6}
  output{color:var(--vscode-descriptionForeground)}
  </style></head><body>
- <header><select aria-label="Agent" disabled></select><button id="new">New chat</button></header>
+ <header><select id="agent" aria-label="Agent" disabled></select>
+ <select id="connection" aria-label="Codex connection" hidden disabled>
+ <option value="subscription">ChatGPT subscription</option>
+ <option value="project">Project key (paid API)</option>
+ </select><button id="new">New chat</button></header>
  <main aria-label="Conversation"></main><output role="status"></output>
  <textarea rows="4" placeholder="Ask about this project" aria-label="Message"></textarea>
  <footer><button id="send" disabled>Send</button><button id="stop" hidden>Stop</button></footer>

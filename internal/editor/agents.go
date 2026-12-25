@@ -15,18 +15,21 @@ import (
 // Only the private worker connection carries chat requests. It has no
 // credentials or client-controlled account, workspace or destination.
 type Prompt struct {
-	Action, Provider, Message string
-	Chat, After               int64
+	Action, Provider, Message, Connection string
+	Chat, After                           int64
 }
 type Reply struct {
-	Error   string `json:"error,omitempty"`
-	Chat    int64  `json:"chat,omitempty"`
-	Status  string `json:"status,omitempty"`
-	Text    string `json:"text,omitempty"`
-	After   int64  `json:"after,omitempty"`
-	Pending bool   `json:"pending,omitempty"`
-	Replace bool   `json:"replace,omitempty"`
-	More    bool   `json:"more,omitempty"`
+	Providers        []string `json:"providers,omitempty"`
+	Owner            bool     `json:"owner,omitempty"`
+	ProjectAvailable bool     `json:"projectAvailable,omitempty"`
+	Error            string   `json:"error,omitempty"`
+	Chat             int64    `json:"chat,omitempty"`
+	Status           string   `json:"status,omitempty"`
+	Text             string   `json:"text,omitempty"`
+	After            int64    `json:"after,omitempty"`
+	Pending          bool     `json:"pending,omitempty"`
+	Replace          bool     `json:"replace,omitempty"`
+	More             bool     `json:"more,omitempty"`
 }
 
 func agentSocket(ctx context.Context, cancel context.CancelFunc, control io.Reader, ready io.Writer) (string, func(), error) {
@@ -72,11 +75,6 @@ func agentSocket(ctx context.Context, cancel context.CancelFunc, control io.Read
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if prompt.Action == "providers" {
-			providers := []string{"codex", "deepseek"}
-			json.NewEncoder(w).Encode(providers)
-			return
-		}
 		if !mu.TryLock() {
 			http.Error(w, "Agent busy.", 429)
 			return

@@ -25,7 +25,7 @@ type Config struct {
 	startEditor                            func(context.Context, editor.Project, bool) (*editor.Worker, error)
 	admission                              func(string, string) string
 	isolationReady                         func() bool
-	codexReady                             func() bool
+	codexReady, ownerProjectReady          func() bool
 	personalAvailable                      func(int64) bool
 	Git                                    repository.Config
 	Data, Root, Socket, DeepSocket, GitKey string
@@ -269,6 +269,7 @@ func cut(s string, n int) string {
 }
 
 type turnInput struct {
+	editorConnection                 string
 	Workspace                        int64
 	Message, Model, Effort, Provider string
 }
@@ -340,15 +341,28 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 	switch in.Provider {
 	case "", "codex":
 		in.Provider = "codex"
-		key, updated, err := s.accounts.providerKey(true)
+		webDefault := id == 0 && owner.Owner && in.editorConnection == ""
 		if id == 0 {
-			projectAPI = !owner.Developer && (updated > 0 || err != nil)
+			switch in.editorConnection {
+			case "", "subscription":
+			case "project":
+				if !owner.Owner {
+					return turnResult{}, &turnError{403, "Only the owner can select the project connection."}
+				}
+				projectAPI = true
+			default:
+				return turnResult{}, &turnError{400, "Unknown Codex connection."}
+			}
+		}
+		if projectAPI || webDefault {
+			key, updated, err := s.accounts.providerKey(true)
+			projectAPI = projectAPI || updated > 0 || err != nil
+			if projectAPI && (err != nil || key == "" || !s.projectReady(owner.Developer)) {
+				return turnResult{}, &turnError{409, projectKeyError}
+			}
 		}
 		if owner.Developer && !projectAPI && !s.personalReady(owner.ID) {
 			return turnResult{}, &turnError{409, "Sign in with your own ChatGPT account under Agents before using Codex."}
-		}
-		if projectAPI && (err != nil || key == "" || !s.projectReady(owner.Developer)) {
-			return turnResult{}, &turnError{409, projectKeyError}
 		}
 	case "deepseek":
 		if (!owner.Developer && s.cfg.DeepSocket == "") || (owner.Developer && !s.cfg.isolationReady()) || !deepseek.Valid(in.Model, in.Effort) {
@@ -626,5 +640,5 @@ func (s *chats) projectReady(developer bool) bool {
 	if developer {
 		return s.cfg.codexReady()
 	}
-	return deepseek.OwnerProjectReady()
+	return s.cfg.ownerProjectReady()
 }
