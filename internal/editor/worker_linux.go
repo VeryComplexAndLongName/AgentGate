@@ -52,8 +52,7 @@ func start(ctx context.Context, activation, role string, project Project) (*Work
 	conn = nil
 	control.SetDeadline(time.Time{})
 	done := make(chan struct{})
-	go func() { io.Copy(io.Discard, control); close(done) }()
-	return &Worker{
+	worker := &Worker{
 		Done: done,
 		Dial: func(ctx context.Context) (net.Conn, error) {
 			var result net.Conn
@@ -69,7 +68,23 @@ func start(ctx context.Context, activation, role string, project Project) (*Work
 			return result, e
 		},
 		Close: func() { file.Close(); control.Close() },
-	}, nil
+	}
+	if project.Agents {
+		worker.ServeAgents = func(handle func(Prompt) Reply) {
+			defer close(done)
+			input := json.NewDecoder(control)
+			output := json.NewEncoder(control)
+			for {
+				var request Prompt
+				if input.Decode(&request) != nil || output.Encode(handle(request)) != nil {
+					return
+				}
+			}
+		}
+	} else {
+		go func() { io.Copy(io.Discard, control); close(done) }()
+	}
+	return worker, nil
 }
 
 // Run is invoked only by a private, per-connection systemd unit.
@@ -109,7 +124,9 @@ func run(role, root string, selected Project, bridge, runtime string, control io
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	disconnected := make(chan struct{})
-	go func() { io.Copy(io.Discard, control); close(disconnected); cancel() }()
+	if !selected.Agents {
+		go func() { io.Copy(io.Discard, control); close(disconnected); cancel() }()
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -132,6 +149,17 @@ func run(role, root string, selected Project, bridge, runtime string, control io
 		"/agentgate", "-editor-bridge", "--", "/editor/bin/code-server", "--socket", "/bridge/editor.sock", "--socket-mode", "0660", "--auth", "none",
 		"--disable-proxy", "--disable-telemetry", "--disable-update-check", "--disable-file-cache", "--enable-remote-storage",
 		"--idle-timeout-seconds", "1200", "--user-data-dir", "/home/data", "--extensions-dir", "/home/extensions", "/project")
+	if selected.Agents {
+		if !selected.Trusted {
+			return ErrUnavailable
+		}
+		name, stop, err := agentSocket(ctx, cancel, control, ready, role)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		cmd.Args = append([]string{cmd.Args[0], "--ro-bind", name, "/agents.sock"}, cmd.Args[1:]...)
+	}
 	if selected.Trusted {
 		cmd.Args = append(cmd.Args, "--disable-workspace-trust")
 	}

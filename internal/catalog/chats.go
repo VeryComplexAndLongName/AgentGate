@@ -235,85 +235,94 @@ func cut(s string, n int) string {
 	}
 	return strings.ToValidUTF8(s[:n], "") + "\n[truncated]"
 }
+
+type turnInput struct {
+	Workspace                        int64
+	Message, Model, Effort, Provider string
+}
+type turnResult struct {
+	ID     int64  `json:"id"`
+	Task   int64  `json:"task"`
+	Status string `json:"status"`
+}
+type turnError struct {
+	code    int
+	message string
+}
+
 func (s *chats) start(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Workspace                        int64
-		Message, Model, Effort, Provider string
-	}
+	var in turnInput
 	if !decode(w, r, &in) {
 		return
 	}
+	result, err := s.submit(sessionID(r), r.PathValue("id"), in)
+	if err != nil {
+		fail(w, err.code, err.message)
+		return
+	}
+	respond(w, 202, result)
+}
+
+func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *turnError) {
 	in.Message = strings.TrimSpace(in.Message)
 	if in.Message == "" || len(in.Message) > 64000 || len(in.Model) > 128 || len(in.Effort) > 32 || (in.Model == "" && in.Effort != "") {
-		fail(w, 400, "Invalid message, model or effort.")
-		return
+		return turnResult{}, &turnError{400, "Invalid message, model or effort."}
 	}
 	s.accountMu.Lock()
 	defer s.accountMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.login != nil || len(s.queue) >= 32 {
-		fail(w, 409, "Finish sign-in or wait for a queue slot.")
-		return
+		return turnResult{}, &turnError{409, "Finish sign-in or wait for a queue slot."}
 	}
-	owner, err := s.auth.current(r)
+	owner, err := s.auth.currentDigest(login)
 	if err != nil || (!owner.Owner && !owner.Developer) {
-		fail(w, 401, "Sign in to continue.")
-		return
+		return turnResult{}, &turnError{401, "Sign in to continue."}
 	}
 	var id int64
 	var remote, folder string
-	if r.PathValue("id") != "" {
+	if chatID != "" {
 		var deep bool
 		var status string
-		if s.db.QueryRow("SELECT id,workspace,remote,status,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) FROM chats WHERE id=?", r.PathValue("id")).Scan(&id, &in.Workspace, &remote, &status, &deep) != nil {
-			fail(w, 404, "Conversation not found.")
-			return
+		if s.db.QueryRow("SELECT id,workspace,remote,status,EXISTS(SELECT 1 FROM deepseek_chats WHERE chat=chats.id) FROM chats WHERE id=?", chatID).Scan(&id, &in.Workspace, &remote, &status, &deep) != nil {
+			return turnResult{}, &turnError{404, "Conversation not found."}
 		}
 		uid, err := s.chatActor(id)
 		if err != nil || uid != owner.ID {
-			fail(w, 404, "Conversation not found.")
-			return
+			return turnResult{}, &turnError{404, "Conversation not found."}
 		}
 		if status == "running" || status == "queued" {
-			fail(w, 409, "This conversation already has an active turn.")
-			return
+			return turnResult{}, &turnError{409, "This conversation already has an active turn."}
 		}
 		expected := "codex"
 		if deep {
 			expected = "deepseek"
 		}
 		if in.Provider != "" && in.Provider != expected {
-			fail(w, 409, "Start a new chat to switch agents.")
-			return
+			return turnResult{}, &turnError{409, "Start a new chat to switch agents."}
 		}
 		in.Provider = expected
 	}
 	if owner.Developer && in.Provider != "deepseek" {
-		fail(w, 403, "Developers use their own DeepSeek account.")
-		return
+		return turnResult{}, &turnError{403, "Developers use their own DeepSeek account."}
 	}
 	switch in.Provider {
 	case "", "codex":
 		in.Provider = "codex"
 	case "deepseek":
 		if (!owner.Developer && s.cfg.DeepSocket == "") || (owner.Developer && !s.cfg.isolationReady()) || !deepseek.Valid(in.Model, in.Effort) {
-			fail(w, 400, "Check the DeepSeek worker, model and reasoning effort.")
-			return
+			return turnResult{}, &turnError{400, "Check the DeepSeek worker, model and reasoning effort."}
 		}
 		key, _, e := s.accounts.keyFor(owner.privateID())
 		if e != nil || key == "" || s.accounts.deepRejected(owner.privateID(), key) {
-			fail(w, 409, deepKeyError)
-			return
+			return turnResult{}, &turnError{409, deepKeyError}
 		}
 	default:
-		fail(w, 400, "Unknown coding agent.")
-		return
+		return turnResult{}, &turnError{400, "Unknown coding agent."}
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		dbError(w)
-		return
+		return turnResult{}, &turnError{500, "Database unavailable."}
 	}
 	defer tx.Rollback()
 	var project string
@@ -323,16 +332,14 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 	}
 	if tx.QueryRow(`SELECT w.path FROM workspaces w LEFT JOIN developer_workspaces d ON d.workspace=w.id
  WHERE w.id=? AND coalesce(d.uid,0)=? AND w.agent=?`, in.Workspace, owner.privateID(), agentID).Scan(&folder) != nil {
-		fail(w, 400, "Select a registered coding folder under the configured root.")
-		return
+		return turnResult{}, &turnError{400, "Select a registered coding folder under the configured root."}
 	}
 	project = filepath.Base(folder)
 	if owner.Developer {
 		project = filepath.Base(filepath.Dir(folder))
 	}
 	if !s.validFor(folder, owner.privateID()) {
-		fail(w, 400, "Select a registered coding folder under the configured root.")
-		return
+		return turnResult{}, &turnError{400, "Select a registered coding folder under the configured root."}
 	}
 	if id == 0 {
 		err = tx.QueryRow("INSERT INTO chats(workspace,title,status,model,effort,updated) VALUES(?,?,'queued',?,?,unixepoch()) RETURNING id", in.Workspace, cut(in.Message, 80), in.Model, in.Effort).Scan(&id)
@@ -343,27 +350,23 @@ func (s *chats) start(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.Exec("UPDATE chats SET status='queued',model=?,effort=?,updated=unixepoch() WHERE id=?", in.Model, in.Effort, id)
 	}
 	if err != nil {
-		dbError(w)
-		return
+		return turnResult{}, &turnError{500, "Database unavailable."}
 	}
 	turn := queuedTurn{actor: owner.ID, private: owner.privateID(), chat: id, folder: folder, provider: in.Provider, remote: remote, message: in.Message, model: in.Model, effort: in.Effort}
 	turn.task, err = insertTask(tx, owner.ID, task{Chat: id, Workspace: in.Workspace, Project: project, Kind: in.Provider, Action: "turn", Model: in.Model, Effort: in.Effort, Status: "queued"})
 	if err != nil {
-		dbError(w)
-		return
+		return turnResult{}, &turnError{500, "Database unavailable."}
 	}
 	if _, err = tx.Exec("INSERT INTO events(chat,kind,body,created) VALUES(?,'user',?,unixepoch())", id, in.Message); err != nil || tx.Commit() != nil {
-		dbError(w)
-		return
+		return turnResult{}, &turnError{500, "Database unavailable."}
 	}
 	s.queue = append(s.queue, turn)
 	s.dispatch()
 	var status string
 	if err := s.db.QueryRow("SELECT status FROM tasks WHERE id=?", turn.task).Scan(&status); err != nil {
-		dbError(w)
-		return
+		return turnResult{}, &turnError{500, "Database unavailable."}
 	}
-	respond(w, 202, codex.Object{"id": id, "task": turn.task, "status": status})
+	return turnResult{id, turn.task, status}, nil
 }
 func (s *chats) launch(turn queuedTurn, key string) {
 	id, folder := turn.chat, turn.folder
@@ -520,7 +523,7 @@ func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Conversation not found.")
 		return
 	}
-	if stop && s.cancelQueued(id, 0) {
+	if stop && s.interrupt(id) {
 		w.WriteHeader(204)
 		return
 	}
@@ -528,11 +531,7 @@ func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "No active turn.")
 		return
 	}
-	if stop {
-		s.run.cancel()
-		w.WriteHeader(204)
-		return
-	}
+
 	if a := s.run.gitPending; a != nil && a.ID == decision.ID {
 		s.run.gitPending = nil
 		s.run.gitDecision <- decision.Accept
@@ -554,4 +553,16 @@ func (s *chats) control(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, 409, "Decision already submitted.")
 	}
+}
+
+// Caller holds s.mu.
+func (s *chats) interrupt(id int64) bool {
+	if s.cancelQueued(id, 0) {
+		return true
+	}
+	if s.run != nil && s.run.id == id {
+		s.run.cancel()
+		return true
+	}
+	return false
 }

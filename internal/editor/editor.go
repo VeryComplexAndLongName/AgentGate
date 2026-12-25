@@ -32,12 +32,14 @@ func Available() bool {
 type Project struct {
 	Folder  string
 	Trusted bool
+	Agents  bool
 }
 
 type Worker struct {
-	Dial  func(context.Context) (net.Conn, error)
-	Close func()
-	Done  <-chan struct{}
+	ServeAgents func(func(Prompt) Reply)
+	Dial        func(context.Context) (net.Conn, error)
+	Close       func()
+	Done        <-chan struct{}
 }
 
 var ErrUnavailable = errors.New("The isolated editor is unavailable.")

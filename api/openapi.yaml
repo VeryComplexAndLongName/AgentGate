@@ -78,6 +78,13 @@ paths:
   /workspaces/{id}/editor:
     post:
       operationId: openProjectEditor
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                agents: { type: boolean, default: false, description: Allow the trusted editor to submit paid chats for this user and project. }
       description: Issue a 30-second single-use launch grant for an authorized owner or Developer workspace. Submit it as a form field to /open on the dedicated 127.0.0.2 browser origin using the same port.
       security: [{ session: [], writeHeader: [] }]
       parameters:

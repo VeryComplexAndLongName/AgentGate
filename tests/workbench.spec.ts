@@ -137,6 +137,12 @@ test("server layout, project checks and deployment review", async ({
   service.health = { version: "0.5.0-preview", build: "test", editor: true };
   await page.reload();
   await expect(editor).toBeVisible();
+  const withAgents = page
+    .locator(".workspace-list")
+    .getByRole("button", { name: "Open in VS Code with agents: example" });
+  await expect(withAgents).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await withAgents.click();
   const trust = page.getByRole("checkbox", {
     name: "Trust this repository in VS Code",
   });
@@ -155,6 +161,7 @@ test("server layout, project checks and deployment review", async ({
   });
   await trust.click();
   await expect(trust).not.toBeChecked();
+  await expect(withAgents).toHaveCount(0);
   await page.reload();
   await expect(trust).not.toBeChecked();
   await trust.click();
@@ -172,6 +179,12 @@ test("server layout, project checks and deployment review", async ({
   const tab = await popup;
   await expect(tab.getByText("Editor")).toBeVisible();
   await tab.close();
+  page.once("dialog", (dialog) => dialog.accept());
+  const grant = page.waitForRequest("**/api/v1/workspaces/1/editor");
+  const agentTab = page.waitForEvent("popup");
+  await withAgents.click();
+  expect((await grant).postDataJSON()).toEqual({ agents: true });
+  await (await agentTab).close();
   const hero = page.locator(".workspace-page .hero");
   await expect(hero.locator(".workspace-summary a span:last-child")).toHaveText(
     ["1", "0", "1/1"],
