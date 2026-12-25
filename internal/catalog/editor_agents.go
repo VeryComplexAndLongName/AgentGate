@@ -31,6 +31,9 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 				id = strconv.FormatInt(p.Chat, 10)
 			}
 			input := turnInput{Workspace: s.workspace, Message: p.Message, Provider: p.Provider}
+			if p.Provider == "codex" && s.user.Developer && p.Chat == 0 && !jobs.personalReady(s.user.ID) {
+				return editor.Reply{Error: "Sign in with ChatGPT under Agents in AgentGate."}
+			}
 			if p.Provider == "deepseek" {
 				// The editor offers agent selection only. Match the web chat defaults.
 				input.Model, input.Effort = "deepseek-flash", "high"

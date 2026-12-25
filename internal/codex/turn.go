@@ -98,6 +98,10 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 		provider = "agentgate"
 	}
 	params := Object{"cwd": r.Folder, "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "modelProvider": provider}
+	if c.personal {
+		params["approvalPolicy"] = "never"
+		delete(params, "sandbox")
+	}
 	if planning {
 		params["approvalPolicy"] = "never"
 		params["sandbox"] = "read-only"
@@ -119,6 +123,7 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 	}
 	var resp struct {
 		Thread                                           struct{ ID string }
+		ActivePermissionProfile                          struct{ ID string }
 		ModelProvider, ApprovalPolicy, ApprovalsReviewer string
 		Sandbox                                          struct {
 			Type          string
@@ -130,6 +135,9 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 	}
 	thread := resp.Thread.ID
 	validPolicy := resp.ApprovalPolicy == "on-request" && resp.ApprovalsReviewer == "user" && resp.Sandbox.Type == "workspaceWrite"
+	if c.personal {
+		validPolicy = resp.ApprovalPolicy == "never" && resp.Sandbox.Type == "workspaceWrite" && resp.ActivePermissionProfile.ID == "agentgate"
+	}
 	if planning {
 		validPolicy = resp.ApprovalPolicy == "never" && resp.Sandbox.Type == "readOnly"
 	}
@@ -254,7 +262,7 @@ func (c *Client) run(ctx context.Context, r Request, decisions <-chan Decision, 
 			if p.ID != nil {
 				if planning {
 					_ = c.reject(p.ID)
-					return errors.New("Planning cannot approve tool requests")
+					return errors.New("This turn cannot approve tool requests")
 				}
 				if pending != nil {
 					_ = c.reject(p.ID)

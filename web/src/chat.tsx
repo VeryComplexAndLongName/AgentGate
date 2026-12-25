@@ -118,7 +118,8 @@ export function AgentAccount({
             aria-label="Disconnect ChatGPT"
             className="icon"
             onClick={() =>
-              confirm("Sign out of ChatGPT on the server?") && load("logout")
+              confirm("Disconnect your ChatGPT account from this server?") &&
+              load("logout")
             }
             disabled={busy}
           >
@@ -452,9 +453,9 @@ export function Chat({
   }, [route]);
   const [project, setProject] = useState<DeepStatus>();
   const [projectError, setProjectError] = useState("");
-  const shared = developer || (id ? active?.projectAPI : project?.saved);
+  const shared = id ? active?.projectAPI : !developer && project?.saved;
   useEffect(() => {
-    if (!agents.includes("codex")) return;
+    if (!agents.includes("codex") || (developer && !shared)) return;
     let stopped = false;
     const load = () =>
       request<DeepStatus>("settings/openai")
@@ -473,7 +474,7 @@ export function Chat({
       stopped = true;
       window.removeEventListener("focus", load);
     };
-  }, [route, agents.includes("codex")]);
+  }, [route, agents.includes("codex"), developer, shared]);
   const [connectionError, setConnectionError] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [lookup, refreshProvider] = useState(0);
@@ -618,7 +619,7 @@ export function Chat({
               ? projectError ||
                 (project &&
                 (!project.enabled || !project.saved || project.unavailable)
-                  ? "Ask the owner to configure the OpenAI project key and Codex worker."
+                  ? "This conversation requires its original project connection."
                   : "")
               : connectionError ||
                 (provider?.account?.type === "chatgpt" &&

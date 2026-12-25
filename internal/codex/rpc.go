@@ -25,11 +25,12 @@ type packet struct {
 	Error  *struct{ Message string } `json:"error"`
 }
 type Client struct {
-	write   *json.Encoder
-	inbox   chan packet
-	close   func()
-	id      int
-	project bool
+	write    *json.Encoder
+	inbox    chan packet
+	close    func()
+	id       int
+	project  bool
+	personal bool
 }
 
 func Connect(socket string) (*Client, error) {
@@ -53,30 +54,45 @@ func Connect(socket string) (*Client, error) {
 				cmd.Env = append(cmd.Env, env)
 			}
 		}
-		var err error
-		stdout, err := cmd.StdoutPipe()
-		if err != nil {
-			return nil, err
-		}
-		stdin, err := cmd.StdinPipe()
-		if err != nil {
-			return nil, err
-		}
-		if err = cmd.Start(); err != nil {
-			return nil, errors.New("Cannot start codex app-server")
-		}
-		in, out = stdout, stdin
-		c.close = func() {
-			close(done)
-			stdin.Close()
-			go func() {
-				timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
-				_ = cmd.Wait()
-				timer.Stop()
-			}()
-		}
+		return ConnectCommand(cmd)
 	}
 	return c.initialize(in, out, done)
+}
+
+func ConnectCommand(cmd *exec.Cmd) (*Client, error) {
+	c := &Client{inbox: make(chan packet, 64)}
+	done := make(chan struct{})
+	var in io.Reader
+	var out io.Writer
+	var err error
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, errors.New("Cannot start codex app-server")
+	}
+	in, out = stdout, stdin
+	c.close = func() {
+		close(done)
+		stdin.Close()
+		go func() {
+			timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+			_ = cmd.Wait()
+			timer.Stop()
+		}()
+	}
+	return c.initialize(in, out, done)
+}
+
+func ConnectSubscription(conn net.Conn) (*Client, error) {
+	done := make(chan struct{})
+	c := &Client{inbox: make(chan packet, 64), personal: true, close: func() { close(done); conn.Close() }}
+	return c.initialize(conn, conn, done)
 }
 
 func ConnectProject(conn net.Conn, ticket string) (*Client, error) {

@@ -19,7 +19,7 @@ func providerAllowed(role, authority string) bool {
 	case "api.deepseek.com:443":
 		return role == "owner" || role == "developer"
 	case "api.openai.com:443", "auth.openai.com:443", "chatgpt.com:443":
-		return role == "owner"
+		return role == "owner" || role == "subscription"
 	}
 	return false
 }
@@ -103,6 +103,10 @@ func providerHandler(ctx context.Context, role string) http.Handler {
 	})
 }
 
+func SubscriptionSocket(ctx context.Context) (string, func(), error) {
+	return providerSocket(ctx, "subscription")
+}
+
 func providerSocket(ctx context.Context, role string) (string, func(), error) {
 	dir, err := os.MkdirTemp("", "ag-editor-provider-")
 	if err != nil {
@@ -130,6 +134,10 @@ func Bridge(args []string) error {
 			return err
 		}
 	}
+	return RunProxyCommand(exec.Command(args[0], args[1:]...))
+}
+
+func RunProxyCommand(cmd *exec.Cmd) error {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -152,7 +160,6 @@ func Bridge(args []string) error {
 		}
 	}()
 	proxy := "http://" + listener.Addr().String()
-	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = append(os.Environ(), "HTTPS_PROXY="+proxy, "https_proxy="+proxy, "HTTP_PROXY="+proxy, "http_proxy="+proxy,
 		"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "NODE_USE_ENV_PROXY=1")
 	cmd.Stderr = os.Stderr
