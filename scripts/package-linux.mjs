@@ -32,6 +32,9 @@ try {
   mkdirSync(directory);
   const files = [
     "deploy/install-linux.sh",
+    "deploy/install-code-server.sh",
+    "deploy/editor.socket",
+    "deploy/editor@.service",
     "deploy/install-workbench.sh",
     "deploy/deepseek-worker.sh",
     "docs/linux.md",
@@ -39,7 +42,15 @@ try {
     ...readdirSync("deploy/systemd").map((file) => "deploy/systemd/" + file),
   ];
   for (const file of files) {
-    copyFileSync(file, join(directory, file.split("/").at(-1)));
+    const target = join(directory, file.split("/").at(-1));
+    if (file.startsWith("deploy/")) {
+      writeFileSync(
+        target,
+        readFileSync(file, "utf8").replaceAll("\r\n", "\n"),
+      );
+    } else {
+      copyFileSync(file, target);
+    }
   }
   execFileSync(
     "go",
@@ -72,6 +83,7 @@ try {
         optional: [
           "Node.js and DeepSeek Harness",
           "OpenSpec and OpenSpec Workbench",
+          "code-server (download on target)",
         ],
       },
       null,

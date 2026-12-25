@@ -138,6 +138,8 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	accounts.routes(mux, auth)
 	jobs.routes(mux)
 	jobs.cloneRoutes(mux)
+	gateway := jobs.editorGateway(addr)
+	mux.HandleFunc("POST /api/v1/workspaces/{id}/editor", gateway.issue)
 	mux.HandleFunc("GET /api/v1/resources", jobs.resources)
 	mux.HandleFunc("GET /api/v1/tasks", jobs.tasks)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/stop", jobs.stopTask)
@@ -151,7 +153,7 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 			dbError(w)
 			return
 		}
-		respond(w, 200, map[string]string{"status": "ok", "platform": runtime.GOOS, "arch": runtime.GOARCH, "version": Version, "build": Build})
+		respond(w, 200, map[string]any{"editor": jobs.editorAvailable(), "status": "ok", "platform": runtime.GOOS, "arch": runtime.GOARCH, "version": Version, "build": Build})
 	})
 	mux.HandleFunc("GET /api/v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		if actor(r).Developer {
@@ -278,6 +280,10 @@ func Handler(db *sql.DB, assets fs.FS, addr string, cfg Config) (http.Handler, e
 	mux.HandleFunc("GET /api/", http.NotFound)
 	mux.Handle("GET /", http.FileServerFS(assets))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == gateway.host && gateway.host != addr {
+			gateway.ServeHTTP(w, r)
+			return
+		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")

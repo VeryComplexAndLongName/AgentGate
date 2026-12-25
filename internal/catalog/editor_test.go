@@ -1,0 +1,120 @@
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/VeryComplexAndLongName/AgentGate/internal/editor"
+)
+
+func TestEditorAccess(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(filepath.Join(dir, "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ready := false
+	stopped := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			t.Error("credentials forwarded")
+		}
+		w.Header().Set("Set-Cookie", "untrusted=value")
+		fmt.Fprint(w, r.URL.RequestURI())
+	}))
+	defer upstream.Close()
+	cfg := Config{Data: dir, Root: dir, editorReady: func() bool { return ready },
+		startEditor: func(ctx context.Context, folder string, dev bool) (*editor.Worker, error) {
+			if !dev || folder != filepath.Join(dir, "developers", "2", "mine", "project") {
+				t.Fatal("wrong workspace")
+			}
+			return &editor.Worker{Dial: func(ctx context.Context) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp", upstream.Listener.Addr().String())
+			}, Close: func() { close(stopped) }}, nil
+		}}
+	h, err := Handler(db, fstest.MapFS{}, addr, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := owner(t, h, dir)
+	folder := filepath.Join(dir, "admin")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	admin.do("POST", "workspaces", fmt.Sprintf(`{"path":%q,"agent":"codex"}`, folder), 201)
+	admin.do("POST", "workspaces/1/editor", "{}", 409)
+	ready = true
+	const credentials = `{"name":"dev","password":"testing-only-123","role":"developer"}`
+	admin.do("POST", "users", credentials, 201)
+	dev := &browser{t: t, h: h}
+	dev.do("POST", "auth/login", `{"name":"dev","password":"testing-only-123"}`, 200)
+	dev.do("POST", "workspaces", `{"path":"mine","agent":"deepseek"}`, 201)
+	dev.do("POST", "workspaces/1/editor", "{}", 404)
+	admin.do("POST", "workspaces/2/editor", "{}", 404)
+	const viewer = `{"name":"viewer","password":"testing-only-123"}`
+	admin.do("POST", "users", viewer, 201)
+	reader := &browser{t: t, h: h}
+	reader.do("POST", "auth/login", viewer, 200)
+	reader.do("POST", "workspaces/1/editor", "{}", 403)
+	var result struct{ Ticket string }
+	if err := json.Unmarshal([]byte(dev.do("POST", "workspaces/2/editor", "{}", 201)), &result); err != nil || result.Ticket == "" {
+		t.Fatal("missing launch grant")
+	}
+	const origin = "http://127.0.0.2:8787"
+	open := func(source string, want int) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", origin+"/open", strings.NewReader(url.Values{"ticket": {result.Ticket}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", source)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("open: %d", w.Code)
+		}
+		return w
+	}
+	open("http://foreign.test", 403)
+	redirect := open("http://"+addr, 303)
+	open("http://"+addr, 403)
+	cookie := redirect.Result().Cookies()[0]
+	if !cookie.HttpOnly || cookie.Path == "/" || strings.Contains(redirect.Header().Get("Location"), result.Ticket) {
+		t.Fatal("unsafe editor grant")
+	}
+	view := func(c *http.Cookie, source string, want int) {
+		r := httptest.NewRequest("GET", origin+redirect.Header().Get("Location"), nil)
+		if c != nil {
+			r.AddCookie(c)
+		}
+		r.Header.Set("Origin", source)
+		r.Header.Set("Authorization", "private")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("editor: %d", w.Code)
+		}
+		if want == 200 && (w.Body.String() != "/?folder=/project" || w.Header().Get("Set-Cookie") != "") {
+			t.Fatal("unexpected proxy response")
+		}
+	}
+	view(nil, origin, 403)
+	view(cookie, "http://foreign.test", 403)
+	view(cookie, origin, 200)
+	dev.do("POST", "auth/logout", "{}", 204)
+	view(cookie, origin, 403)
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker retained after logout")
+	}
+}

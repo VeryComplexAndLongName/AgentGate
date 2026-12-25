@@ -15,10 +15,13 @@ import (
 	chatagent "github.com/VeryComplexAndLongName/AgentGate/internal/agent"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/editor"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/repository"
 )
 
 type Config struct {
+	editorReady                            func() bool
+	startEditor                            func(context.Context, string, bool) (*editor.Worker, error)
 	admission                              func(string, string) string
 	isolationReady                         func() bool
 	Git                                    repository.Config

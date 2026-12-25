@@ -38,6 +38,7 @@ AgentGate can detect Claude Code. Coding tasks use Codex or DeepSeek. The [desig
 
 - **Tasks** shows the queue, start and finish times, model and result. The server runs one coding turn at a time and rotates between accounts with work waiting. You can stop your own tasks from any signed-in device.
 - **Git** lets the owner review diffs, select files to commit and push a branch. Ask the agent to [open a pull request and check CI](docs/git.md#pull-requests-and-ci-from-chat) on a configured remote.
+- **VS Code** is optional. [Install code-server on the Linux host](docs/linux.md#optional-vs-code-editor) to open an authorized workspace in a separate, isolated tab.
 - **OpenSpec** is optional. [Plan a change in OpenSpec Workbench](docs/workflows.md#develop-from-an-openspec-change), then use AgentGate to implement it in the same checkout.
 
 ## Remote access and provider rules
