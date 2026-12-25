@@ -54,7 +54,7 @@ func (g *gitAccounts) key(create bool) (cipher.AEAD, error) {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) && create && g.cfg.GitKey == "" {
 		var existing bool
-		if err = g.db.QueryRow("SELECT EXISTS(SELECT 1 FROM git_credentials UNION ALL SELECT 1 FROM deepseek_key UNION ALL SELECT 1 FROM developer_keys)").Scan(&existing); err != nil || existing {
+		if err = g.db.QueryRow("SELECT EXISTS(SELECT 1 FROM git_credentials UNION ALL SELECT 1 FROM deepseek_key UNION ALL SELECT 1 FROM developer_keys UNION ALL SELECT 1 FROM openai_key)").Scan(&existing); err != nil || existing {
 			return nil, errors.New(keyError)
 		}
 		key := make([]byte, 32)

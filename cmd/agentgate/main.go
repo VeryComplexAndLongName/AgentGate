@@ -42,6 +42,7 @@ func main() {
 	flag.StringVar(&git.CA, "git-ca", "", "relay CA certificate")
 	worker := flag.Bool("git-worker", false, "serve one clone request on stdio")
 	version := flag.Bool("version", false, "print server version and build")
+	projectWorker := flag.Bool("project-codex-worker", false, "serve the private owner project worker")
 	developerWorker := flag.Bool("developer-worker", false, "run the private isolated ACP bridge")
 	editorBridge := flag.Bool("editor-bridge", false, "run the private editor provider bridge")
 	editorWorker := flag.String("editor-worker", "", "serve a private owner or developer editor socket")
@@ -54,6 +55,12 @@ func main() {
 	}
 	if *editorWorker != "" {
 		if err := editor.Run(*editorWorker, *rootDir); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *projectWorker {
+		if err := deepseek.OwnerProjectWorker(); err != nil {
 			log.Fatal(err)
 		}
 		return

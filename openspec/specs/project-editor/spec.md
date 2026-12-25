@@ -53,7 +53,7 @@ The application SHALL provide an AgentGate extension for trusted editors opened 
 #### Scenario: Start or continue a conversation
 - **WHEN** a user submits a prompt from the extension
 - **THEN** AgentGate queues a normal chat for the workspace and displays the response in VS Code
-- **AND** the owner can select Codex or DeepSeek while a Developer can select personal DeepSeek only
+- **AND** the owner can select Codex or DeepSeek and a Developer can select either shared agent
 
 #### Scenario: Protect credentials and scope
 - **WHEN** a project requests agent access

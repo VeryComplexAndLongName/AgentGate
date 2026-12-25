@@ -1,0 +1,24 @@
+[Unit]
+Description=AgentGate project Codex worker
+
+[Service]
+User=agworker
+Group=agworker
+WorkingDirectory=/var/lib/agworker
+ExecStartPre=/usr/bin/mkdir -p /var/lib/agworker/.agentgate-project
+Environment=SHELL=/bin/bash HOME=/var/lib/agworker CODEX_HOME=/var/lib/agworker/.agentgate-project PATH=/opt/agentgate/codex/bin-root/bin:/opt/agentgate/codex/bin-root/codex-path:/opt/agentgate/node/bin:/opt/agentgate/go/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/agentgate/agentgate -project-codex-worker
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+UMask=0027
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=yes
+NoNewPrivileges=true
+InaccessiblePaths=/var/lib/agentgate -/var/lib/agworker/.codex
+ReadWritePaths=/var/lib/agworker /srv/agentgate/projects
+TasksMax=256
+MemoryMax=2G
+CPUQuota=75%
+KillMode=control-group

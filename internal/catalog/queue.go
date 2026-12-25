@@ -6,6 +6,7 @@ import (
 )
 
 type queuedTurn struct {
+	projectAPI                                       bool
 	actor, private                                   int64
 	task, chat                                       int64
 	folder, provider, remote, message, model, effort string
@@ -59,9 +60,16 @@ func (s *chats) dispatch() {
 		var key, problem string
 		if turn.provider == "deepseek" {
 			var err error
-			key, _, err = s.accounts.keyFor(turn.private)
-			if err != nil || key == "" || s.accounts.deepRejected(turn.private, key) {
+			key, _, err = s.accounts.deepKey()
+			if err != nil || key == "" || s.accounts.deepRejected(key) {
 				problem = deepKeyError
+			}
+		}
+		if turn.projectAPI {
+			var err error
+			key, _, err = s.accounts.providerKey(true)
+			if err != nil || key == "" || !s.projectReady(turn.private != 0) {
+				problem = projectKeyError
 			}
 		}
 		if problem != "" {

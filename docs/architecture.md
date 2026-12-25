@@ -4,7 +4,7 @@ The Go process serves embedded Vite assets and the HTTP API from one listener. R
 
 ## Access and execution
 
-A private bootstrap file gates creation of the only owner. Browser sessions use random HttpOnly SameSite=Strict cookies. SQLite stores only their SHA-256 digests. Passwords use PBKDF2-HMAC-SHA256 with a fresh salt and 600000 iterations. Every write requires X-AgentGate: 1. Viewers can read the owner catalog and agent availability. Developer roles, private workspace ownership and encrypted personal keys are stored in separate tables. Existing registrations remain with the owner. The API scopes queries and stop requests to the session identity.
+A private bootstrap file gates creation of the only owner. Browser sessions use random HttpOnly SameSite=Strict cookies. SQLite stores only their SHA-256 digests. Passwords use PBKDF2-HMAC-SHA256 with a fresh salt and 600000 iterations. Every write requires X-AgentGate: 1. Viewers can read the owner catalog and agent availability. Developer roles, private workspace ownership and encrypted provider keys are stored in separate tables. Existing registrations remain with the owner. The API scopes queries and stop requests to the session identity.
 
 Discovery checks PATH or a configured worker socket. Codex uses the App Server v2 JSON lines protocol over child process stdio or a private systemd socket. Before every turn the adapter requires ChatGPT, validates model and reasoning effort, starts or resumes a thread and checks the OpenAI provider, workspace-write sandbox and on-request user approvals. Unknown requests are rejected. Only single non-secret questions are supported.
 

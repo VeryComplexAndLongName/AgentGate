@@ -7,11 +7,15 @@ Operate Codex on a server repository from a browser and keep the work alive when
 ## Requirements
 
 ### Requirement: Subscription only
-The service SHALL check the Codex account before starting work, require ChatGPT sign-in and use only a registered, revalidated Codex workspace.
+The service SHALL check the Codex account before starting work and use only a registered, revalidated workspace. Only the owner may use the personal subscription. The owner SHALL manage a project API key for shared Codex.
 
 #### Scenario: Wrong billing mode
-- **WHEN** Codex reports API key authentication
+- **WHEN** the personal Codex worker reports API key authentication
 - **THEN** no inference request is sent
+
+#### Scenario: Shared project
+- **WHEN** a Developer selects Codex
+- **THEN** the isolated worker uses the project API broker without receiving a persistent key
 
 ### Requirement: Durable conversations
 The owner SHALL be able to start and resume conversations, select model and effort, see incremental text and tool activity, respond to approval requests and interrupt an active turn.

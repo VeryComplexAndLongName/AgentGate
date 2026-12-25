@@ -17,7 +17,7 @@ func (s *chats) planProviders() (bool, bool) {
 	info, err := os.Stat(s.cfg.Socket)
 	codexReady := err == nil && info.Mode()&os.ModeSocket != 0
 	key, _, err := s.accounts.deepKey()
-	return codexReady, err == nil && key != "" && !s.accounts.deepRejected(0, key) && s.cfg.isolationReady()
+	return codexReady, err == nil && key != "" && !s.accounts.deepRejected(key) && s.cfg.isolationReady()
 }
 
 func (s *chats) planAgent(provider string) repository.PlanAgent {
@@ -52,7 +52,7 @@ func (s *chats) planAgent(provider string) repository.PlanAgent {
 			return response.String(), err
 		}
 		key, _, err := s.accounts.deepKey()
-		if err != nil || key == "" || s.accounts.deepRejected(0, key) {
+		if err != nil || key == "" || s.accounts.deepRejected(key) {
 			return "", errors.New(deepKeyError)
 		}
 		tmp, err := os.MkdirTemp("", "ag-plan-agent-")

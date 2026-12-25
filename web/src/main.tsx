@@ -142,7 +142,7 @@ function WorkspaceDialog({
               />
             </label>
             <input type="hidden" name="agent" value="deepseek" />
-            <p>Creates a private project folder for DeepSeek on this server.</p>
+            <p>Creates a private project folder for Codex and DeepSeek.</p>
           </>
         ) : action.kind === "add" ? (
           <>
@@ -875,7 +875,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                             {!user.developer && <code>{w.path}</code>}
                           </div>
                           <span className="agent">
-                            {data.agents.find((a) => a.id === w.agent)?.name}
+                            {user.developer
+                              ? "Codex / DeepSeek"
+                              : data.agents.find((a) => a.id === w.agent)?.name}
                           </span>
                           {coding && data.health.editor && (
                             <EditorButton workspace={w} />
@@ -952,7 +954,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                   <>
                     {owner && <AgentAccount />}
                     <a className="link" href="#settings">
-                      <Gear /> DeepSeek API key
+                      <Gear /> Shared agent keys
                     </a>
                   </>
                 )}
@@ -981,7 +983,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                 </ul>
                 <p className="note">
                   {user.developer
-                    ? "Use your own DeepSeek key with a private workspace."
+                    ? "Use shared Codex and DeepSeek connections with a private workspace."
                     : "Codex and DeepSeek support chat. Claude Code is listed for discovery."}
                 </p>
               </>

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/agent"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
 )
 
 const nodeRoot = "/opt/agentgate/node"
@@ -32,7 +33,25 @@ func IsolationAvailable() bool {
 // Only the project's directories and a per-turn Unix socket cross the
 // namespace boundary. The broker and the real credential remain outside.
 func RunIsolated(ctx context.Context, key string, r agent.Request, decisions <-chan agent.Decision) error {
-	if !IsolationAvailable() {
+	return isolated(ctx, key, r, decisions, false)
+}
+
+const codexRoot = "/opt/agentgate/codex/bin-root"
+
+func CodexAvailable() bool {
+	for _, file := range []string{"/usr/bin/bwrap", projectCLI} {
+		info, err := os.Stat(file)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+			return false
+		}
+	}
+	return true
+}
+func RunCodex(ctx context.Context, key string, r agent.Request, decisions <-chan agent.Decision) error {
+	return isolated(ctx, key, r, decisions, true)
+}
+func isolated(ctx context.Context, key string, r agent.Request, decisions <-chan agent.Decision, project bool) error {
+	if (project && !CodexAvailable()) || (!project && !IsolationAvailable()) {
 		return unavailable
 	}
 	exe, err := os.Executable()
@@ -57,7 +76,11 @@ func RunIsolated(ctx context.Context, key string, r agent.Request, decisions <-c
 		return unavailable
 	}
 	ticket := nonce()
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384, Handler: broker(ctx, key, ticket, providerClient(), r.Preview)}
+	handler := broker(ctx, key, ticket, providerClient(), r.Preview)
+	if project {
+		handler = projectBroker(ctx, key, ticket, providerClient())
+	}
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16384, Handler: handler}
 	go server.Serve(listener)
 	defer server.Close()
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
@@ -73,13 +96,19 @@ func RunIsolated(ctx context.Context, key string, r agent.Request, decisions <-c
 		return unavailable
 	}
 	defer conn.Close()
-	cmd := exec.CommandContext(ctx, "/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+	runtime := []string{"--ro-bind", nodeRoot, nodeRoot, "--ro-bind", harness, harness, "--setenv", "PATH", nodeRoot + "/bin:/usr/bin", "--setenv", "DEEPSEEK_API_KEY", ticket}
+	if project {
+		runtime = []string{"--ro-bind", codexRoot, codexRoot, "--setenv", "PATH", codexRoot + "/bin:" + codexRoot + "/codex-path:/usr/bin:/bin", "--setenv", "CODEX_HOME", "/home/.codex", "--setenv", "AG_PROJECT_CODEX", "1"}
+	}
+	args := []string{"--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
 		"--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-		"--ro-bind", nodeRoot, nodeRoot, "--ro-bind", harness, harness, "--ro-bind", exe, "/bridge",
+		"--ro-bind", exe, "/bridge",
 		"--ro-bind", socket, "/broker", "--bind", r.Folder, "/project", "--bind", home, "/home",
 		"--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--chdir", "/project",
-		"--setenv", "PATH", nodeRoot+"/bin:/usr/bin", "--setenv", "HOME", "/home",
-		"--setenv", "DEEPSEEK_API_KEY", ticket, "/bridge", "-developer-worker")
+		"--setenv", "HOME", "/home", "--setenv", "SHELL", "/bin/bash"}
+	args = append(args, runtime...)
+	cmd := exec.CommandContext(ctx, "/usr/bin/bwrap", append(args, "/bridge", "-developer-worker")...)
+
 	cmd.Stdin = child
 	cmd.Stdout = child
 	if err = cmd.Start(); err != nil {
@@ -93,6 +122,15 @@ func RunIsolated(ctx context.Context, key string, r agent.Request, decisions <-c
 	r.FileDiff = nil
 	r.GitURL = ""
 	conn.SetDeadline(time.Now().Add(60 * time.Second))
+	if project {
+		client, err := codex.ConnectProject(conn, ticket)
+		if err != nil {
+			return err
+		}
+		defer client.Close()
+		conn.SetDeadline(time.Time{})
+		return client.Run(ctx, r, decisions)
+	}
 	return run(ctx, conn, ticket, r, decisions)
 }
 
@@ -138,6 +176,13 @@ func IsolatedWorker() error {
 	defer proxy.Close()
 	cmd := exec.Command(cli, "--profile", "acp")
 	cmd.Env = append(os.Environ(), "DEEPSEEK_BASE_URL=http://"+l.Addr().String()+"/anthropic")
+	if os.Getenv("AG_PROJECT_CODEX") == "1" {
+		if err := os.MkdirAll("/home/.codex", 0700); err != nil {
+			return unavailable
+		}
+		cmd = projectCommand(l.Addr().String())
+	}
+
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	return cmd.Run()

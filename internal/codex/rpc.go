@@ -25,10 +25,11 @@ type packet struct {
 	Error  *struct{ Message string } `json:"error"`
 }
 type Client struct {
-	write *json.Encoder
-	inbox chan packet
-	close func()
-	id    int
+	write   *json.Encoder
+	inbox   chan packet
+	close   func()
+	id      int
+	project bool
 }
 
 func Connect(socket string) (*Client, error) {
@@ -75,6 +76,23 @@ func Connect(socket string) (*Client, error) {
 			}()
 		}
 	}
+	return c.initialize(in, out, done)
+}
+
+func ConnectProject(conn net.Conn, ticket string) (*Client, error) {
+	done := make(chan struct{})
+	c := &Client{inbox: make(chan packet, 64), project: true, close: func() { close(done); conn.Close() }}
+	if _, err := c.initialize(conn, conn, done); err != nil {
+		return nil, err
+	}
+	if err := c.call("account/login/start", Object{"type": "apiKey", "apiKey": ticket}, nil); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Client) initialize(in io.Reader, out io.Writer, done <-chan struct{}) (*Client, error) {
 	c.write = json.NewEncoder(out)
 	go func() {
 		defer close(c.inbox)

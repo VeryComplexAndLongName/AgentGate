@@ -73,7 +73,7 @@ for unit in agentgate*.service; do
   chmod 0644 "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
-systemctl enable --now agentgate-git.socket agentgate-codex.socket agentgate.service
+systemctl enable --now agentgate-git.socket agentgate-codex.socket agentgate-project-codex.socket agentgate.service
 echo 'Checking server health'
 curl --retry 5 --retry-connrefused --max-time 5 -fsS http://127.0.0.1:8787/api/v1/health
 if [[ -n "$editor" ]]; then

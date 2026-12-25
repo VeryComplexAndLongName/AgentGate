@@ -32,10 +32,12 @@ func (s *chats) validFor(folder string, private int64) bool {
 }
 
 func (s *chats) createPrivateWorkspace(w http.ResponseWriter, r *http.Request, name, agent string) {
-	if !repository.ValidName(name) || agent != "deepseek" {
-		fail(w, 400, "Choose a folder name and DeepSeek.")
+	if !repository.ValidName(name) || (agent != "deepseek" && agent != "codex") {
+		fail(w, 400, "Choose a folder name and a coding agent.")
 		return
 	}
+	// Preserve the existing registration type for private projects.
+	agent = "deepseek"
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, err := s.auth.current(r)
