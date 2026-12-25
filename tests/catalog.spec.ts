@@ -408,14 +408,14 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
       ],
     }),
   );
+  await dev.route("**/api/v1/codex", (route) =>
+    route.fulfill({ json: { account: {} } }),
+  );
   await dev.reload();
   await expect(dev.getByLabel("Coding agent")).toHaveValue("deepseek");
   await expect(
     dev.getByText("Ask the owner to configure DeepSeek."),
   ).toBeVisible();
-  await dev.route("**/api/v1/codex", (route) =>
-    route.fulfill({ json: { account: {} } }),
-  );
   await dev.getByLabel("Coding agent").selectOption("codex");
   await expect(
     dev.getByRole("button", { name: "Sign in with ChatGPT" }),
