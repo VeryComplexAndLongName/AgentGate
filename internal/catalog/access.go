@@ -150,8 +150,11 @@ func setCookie(w http.ResponseWriter, v string, ttl int) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: v, MaxAge: ttl, Path: "/api/v1", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
 func (a *access) current(r *http.Request) (account, error) {
+	return a.currentDigest(sessionID(r))
+}
+func (a *access) currentDigest(digest []byte) (account, error) {
 	var u account
-	err := a.db.QueryRow("SELECT u.id,u.name,u.owner,EXISTS(SELECT 1 FROM developers WHERE uid=u.id AND enabled=1) FROM users u JOIN sessions s ON s.uid=u.id WHERE s.digest=? AND s.expires>unixepoch() AND u.disabled=0", sessionID(r)).Scan(&u.ID, &u.Name, &u.Owner, &u.Developer)
+	err := a.db.QueryRow("SELECT u.id,u.name,u.owner,EXISTS(SELECT 1 FROM developers WHERE uid=u.id AND enabled=1) FROM users u JOIN sessions s ON s.uid=u.id WHERE s.digest=? AND s.expires>unixepoch() AND u.disabled=0", digest).Scan(&u.ID, &u.Name, &u.Owner, &u.Developer)
 	return u, err
 }
 
@@ -451,6 +454,9 @@ func (u account) scope() int64 {
 
 func developerRoute(r *http.Request) bool {
 	path := r.URL.Path
+	if r.Method == "POST" && strings.HasPrefix(path, "/api/v1/workspaces/") && strings.HasSuffix(path, "/editor") {
+		return true
+	}
 	if path == "/api/v1/settings/deepseek/check" || path == "/api/v1/settings/deepseek" || path == "/api/v1/workspaces" || path == "/api/v1/chats" || path == "/api/v1/tasks" || path == "/api/v1/tasks/stop" {
 		return true
 	}

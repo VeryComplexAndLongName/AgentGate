@@ -31,6 +31,7 @@ func (s *chats) resources(w http.ResponseWriter, r *http.Request) {
 	if info, err := os.Stat(s.cfg.Socket); err == nil && info.Mode()&os.ModeSocket != 0 {
 		v.Tools["Codex"] = true
 	}
+	v.Tools["code-server"] = s.editorAvailable()
 	measure(&v)
 	respond(w, 200, v)
 }

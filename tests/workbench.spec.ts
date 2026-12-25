@@ -130,6 +130,26 @@ test("server layout, project checks and deployment review", async ({
   expect(chat!.width).toBeGreaterThan(panel!.width);
   expect(panel!.y).toBe(chat!.y);
   expect(panel!.x).toBeGreaterThan(chat!.x + chat!.width);
+  const editor = page
+    .locator(".workspace-list")
+    .getByRole("button", { name: "Open in VS Code: example" });
+  await expect(editor).toHaveCount(0);
+  service.health = { version: "0.5.0-preview", build: "test", editor: true };
+  await page.reload();
+  await expect(editor).toBeVisible();
+  await page.route("**/api/v1/workspaces/1/editor", (route) =>
+    route.fulfill({ status: 201, json: { ticket: "test-grant" } }),
+  );
+  await page.context().route("http://127.0.0.2:*/open", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postData()).toBe("ticket=test-grant");
+    return route.fulfill({ contentType: "text/html", body: "Editor" });
+  });
+  const popup = page.waitForEvent("popup");
+  await editor.click();
+  const tab = await popup;
+  await expect(tab.getByText("Editor")).toBeVisible();
+  await tab.close();
   const hero = page.locator(".workspace-page .hero");
   await expect(hero.locator(".workspace-summary a span:last-child")).toHaveText(
     ["1", "0", "1/1"],
@@ -231,16 +251,30 @@ test("server layout, project checks and deployment review", async ({
   await page.getByLabel("VM address").fill("qa.example.test");
   await page.getByLabel("SSH username").fill("deploy");
   await page.getByLabel("Authentication").selectOption("password");
+  const optional = page.getByRole("checkbox", { name: /Install code-server/ });
+  await expect(optional).not.toBeChecked();
+  await optional.check();
   await page.getByRole("button", { name: "Check", exact: true }).click();
   await expect(page.getByText("Preflight")).toBeVisible();
   await expect(
     page.getByText(/PreferredAuthentications=password/),
   ).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("deploy.png") });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByText(/install-linux.sh --install.*--with-code-server/),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Use dark theme" }).click();
   await expect(page.getByText("Workspace storage")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("settings.png") });
+  await page.getByRole("link", { name: "Manage editor" }).click();
+  await expect(
+    page.getByText("sudo bash install-code-server.sh --remove", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Help" }).click();
   await expect(page.getByRole("link", { name: "AG-SRV-002" })).toHaveAttribute(
     "href",

@@ -18,6 +18,42 @@ sudo bash install-linux.sh --install
 
 The check verifies package files, platform, systemd, dependencies, the free port, service accounts, available RAM and disk space. Installation creates the users and project root, installs services and checks health. It refuses to overwrite an existing deployment. If a step fails, inspect the partial state before retrying. Complete the private tunnel and enrollment steps below.
 
+### Optional VS Code editor
+
+The base package includes installer scripts and service templates. The target downloads code-server 4.151.0 directly from GitHub over HTTPS, verifies the pinned SHA-256 and removes the archive and temporary files. Allow 1 GiB free under /opt for staging and extraction. The extracted runtime uses about 616 MiB. Only Linux amd64 with systemd, Bubblewrap and unprivileged user namespaces is supported. The standard installation uses /var/lib/agentgate for data.
+
+To include the editor on a fresh VM, select **Install code-server** in **Add server** or run these commands from the verified package directory. Replace the root with the actual deployment path.
+
+```sh
+bash install-linux.sh --check /srv/agentgate/projects --with-code-server
+sudo bash install-linux.sh --install /srv/agentgate/projects --with-code-server
+```
+
+For an existing VM use **Settings / Servers**, choose the server, and run the displayed commands over SSH as administrator on that host. Use the verified package matching the installed binary. The browser prepares these commands and does not store SSH credentials.
+
+```sh
+bash install-code-server.sh --check /srv/agentgate/projects
+sudo bash install-code-server.sh --install /srv/agentgate/projects
+curl -fsS http://127.0.0.1:8787/api/v1/health
+```
+
+Check for `"editor":true`. For clients using VS Code, add a second local address to the same SSH tunnel. Both forwards use the same server port and the existing PermitOpen rule.
+
+```sh
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 -L 127.0.0.2:8787:127.0.0.1:8787 user@server
+```
+
+Refresh AgentGate, then select **Open in VS Code** next to the workspace. Allow the new tab. If the editor cannot connect, check the second forward and confirm both addresses reach the same server. Use separate browser profiles for different users. Each editor process mounts only the selected directory at /project. Its home, settings and extensions are temporary. Save files before closing the tab, restarting the server or removing the editor. The owner worker runs as agworker and Developer workers run as agentgate, using only private Developer projects. The editor uses a Unix socket, an isolated network and no exposed TCP port. Up to four sessions can run at once. Allow up to 1 GiB per worker. Inactive instances expire after 20 minutes.
+
+To remove the managed runtime, save all edits and run:
+
+```sh
+sudo bash install-code-server.sh --remove
+curl -fsS http://127.0.0.1:8787/api/v1/health
+```
+
+This closes editor sessions, removes the two activation sockets and their templates, and preserves registered projects, account data and the base application. Check for `"editor":false` and remove the extra forward. If the optional download fails on a fresh installation, the base server remains available. Retry the separate installation after fixing the reported error. Include the editor units when changing workspace roots or stopping workers for maintenance.
+
 ### Upgrade an existing server
 
 Check **Tasks** for running or queued work. Wait for all jobs to finish. Follow [Maintenance](#maintenance) to stop the service and sockets, verify that workers exited and back up the existing installation. Verify the new package and its checksums. Compare the unit files with the installed configuration and retain local paths, worker settings and overrides. Replace the server binary as root, then restart the enabled sockets and service. Check the version and build in the header or at `/api/v1/health`. Keep the old binary and matching data backup until verification is complete.

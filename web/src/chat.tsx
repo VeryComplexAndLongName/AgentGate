@@ -24,6 +24,7 @@ import {
   Copy,
   ChevronDown,
 } from "lucide-react";
+import { EditorButton } from "./editor";
 import { request, message, label, send, type Workspace } from "./api";
 type Model = {
   model: string;
@@ -407,6 +408,7 @@ export function Chat({
   userID,
   developer,
   route,
+  editor,
   workspaces,
 }: {
   developer?: boolean;
@@ -414,6 +416,7 @@ export function Chat({
   agents: string[];
   panel?: boolean;
   route: string;
+  editor?: boolean;
   workspaces: Workspace[];
 }) {
   const [history, setHistory] = useState(false);
@@ -482,6 +485,10 @@ export function Chat({
               "Select or add a workspace"}
           </p>
         </div>
+        {editor &&
+          workspaces
+            .filter((w) => w.id === selected)
+            .map((w) => <EditorButton key={w.id} workspace={w} />)}
         <button
           className="icon"
           aria-label="New chat"

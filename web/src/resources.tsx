@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { EditorButton } from "./editor";
 import { Stages } from "./stages";
 import { GitButton } from "./git";
 import { RefreshCw, X } from "lucide-react";
@@ -255,9 +256,11 @@ type Result = {
 };
 export function Project({
   workspace: w,
+  editor,
   report,
 }: {
   workspace: Workspace;
+  editor?: boolean;
   report?: Report;
 }) {
   const [result, setResult] = useState<Result>(),
@@ -356,6 +359,7 @@ export function Project({
                 >
                   Overview
                 </button>
+                {editor && <EditorButton workspace={w} />}
                 <GitButton workspace={w} />
                 <button
                   onClick={() => setOverview(false)}

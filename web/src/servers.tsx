@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Check,
   ChevronDown,
+  Copy,
   Pencil,
   Plus,
   Server,
@@ -162,17 +163,45 @@ export function ServerList({
   );
 }
 
+function EditorCommand({ command }: { command: string }) {
+  const [status, setStatus] = useState("");
+  return (
+    <div className="row">
+      <code className="grow">{command}</code>
+      <button
+        type="button"
+        className="icon"
+        title="Copy command"
+        aria-label={"Copy " + command}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(command);
+            setStatus("Copied");
+          } catch {
+            setStatus("Select the command and copy it manually.");
+          }
+        }}
+      >
+        <Copy />
+      </button>
+      {status && <small role="status">{status}</small>}
+    </div>
+  );
+}
+
 export function Wizard({
   list,
   active,
   edit,
   report,
+  editor,
   onSave,
 }: {
   list: Connection[];
   active: Connection;
   edit?: Connection;
   report?: Report;
+  editor?: boolean;
   onSave: (list: Connection[]) => void;
 }) {
   const [stage, setStage] = useState(0),
@@ -191,8 +220,17 @@ export function Wizard({
         },
   );
   const [agents, setAgents] = useState(["Codex"]);
+  const [includeEditor, setIncludeEditor] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const local = edit === active;
+  const editorRoot = local
+    ? report?.root || data.root
+    : edit?.root || data.root;
+  const validRoot = /^\/srv\/[a-zA-Z0-9_-]+(\/[a-zA-Z0-9_-]+)*$/.test(
+    editorRoot,
+  );
+  const extra = includeEditor ? " --with-code-server" : "";
+  const forward = "-L 127.0.0.2:8787:127.0.0.1:8787";
   function update(field: keyof Connection, value: string | number) {
     setData({ ...data, [field]: value });
     setError("");
@@ -255,91 +293,159 @@ export function Wizard({
           )}
         </ol>
         {stage === 0 ? (
-          <form onSubmit={check}>
-            <label>
-              Server name
-              <input
-                value={data.name}
-                maxLength={48}
-                required
-                onChange={(e) => update("name", e.target.value)}
-              />
-            </label>
-            <label>
-              Workspace root
-              <input
-                value={data.root}
-                required
-                onChange={(e) => update("root", e.target.value)}
-              />
-            </label>
-            <label>
-              VM address
-              <input
-                value={data.host}
-                required
-                onChange={(e) => update("host", e.target.value)}
-              />
-            </label>
-            <div className="fields">
+          <>
+            {edit && (
+              <section>
+                <h3>code-server / {edit.name}</h3>
+                <p>
+                  Target {edit.host} / SSH port {edit.port}
+                </p>
+                {local && <p>{editor ? "Installed" : "Unavailable"}</p>}
+                <p>
+                  Run the commands over SSH on this host from the verified
+                  AgentGate release directory.
+                </p>
+                {(!local || !editor) && (
+                  <>
+                    <h4>Install</h4>
+                    <p>
+                      Allow 1 GiB free and HTTPS access to GitHub. Use the
+                      server's actual workspace root.
+                    </p>
+                    {validRoot ? (
+                      <>
+                        <EditorCommand
+                          command={
+                            "bash install-code-server.sh --check " + editorRoot
+                          }
+                        />
+                        <EditorCommand
+                          command={
+                            "sudo bash install-code-server.sh --install " +
+                            editorRoot
+                          }
+                        />
+                      </>
+                    ) : (
+                      <p role="alert">
+                        Check the workspace root before installation.
+                      </p>
+                    )}
+                  </>
+                )}
+                {(!local || editor) && (
+                  <>
+                    <h4>Remove</h4>
+                    <p>
+                      Save your changes first. Removal stops all editor sessions
+                      on this host.
+                    </p>
+                    <EditorCommand command="sudo bash install-code-server.sh --remove" />
+                  </>
+                )}
+                <p>
+                  For VS Code, add this forward to your SSH tunnel and refresh
+                  AgentGate.
+                </p>
+                <EditorCommand command={forward} />
+              </section>
+            )}
+            <form onSubmit={check}>
               <label>
-                SSH port
+                Server name
                 <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={data.port}
+                  value={data.name}
+                  maxLength={48}
                   required
-                  onChange={(e) => update("port", Number(e.target.value))}
+                  onChange={(e) => update("name", e.target.value)}
                 />
               </label>
               <label>
-                SSH username
+                Workspace root
                 <input
-                  value={data.username}
+                  value={data.root}
                   required
-                  onChange={(e) => update("username", e.target.value)}
+                  onChange={(e) => update("root", e.target.value)}
                 />
               </label>
-            </div>
-            <label>
-              Authentication
-              <select
-                value={data.auth}
-                onChange={(e) => update("auth", e.target.value)}
-              >
-                <option value="key">SSH key</option>
-                <option value="password">Username and password</option>
-              </select>
-            </label>
-            <p className="note">
-              Authenticate in your SSH client. The browser stores connection
-              details on this device.
-            </p>
-            <fieldset>
-              <legend>Agents</legend>
-              {["Codex", "DeepSeek", "Claude Code"].map((a) => (
-                <label key={a}>
+              <label>
+                VM address
+                <input
+                  value={data.host}
+                  required
+                  onChange={(e) => update("host", e.target.value)}
+                />
+              </label>
+              <div className="fields">
+                <label>
+                  SSH port
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={data.port}
+                    required
+                    onChange={(e) => update("port", Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  SSH username
+                  <input
+                    value={data.username}
+                    required
+                    onChange={(e) => update("username", e.target.value)}
+                  />
+                </label>
+              </div>
+              <label>
+                Authentication
+                <select
+                  value={data.auth}
+                  onChange={(e) => update("auth", e.target.value)}
+                >
+                  <option value="key">SSH key</option>
+                  <option value="password">Username and password</option>
+                </select>
+              </label>
+              <p className="note">
+                Authenticate in your SSH client. The browser stores connection
+                details on this device.
+              </p>
+              <fieldset>
+                <legend>Agents</legend>
+                {["Codex", "DeepSeek", "Claude Code"].map((a) => (
+                  <label key={a}>
+                    <input
+                      type="checkbox"
+                      checked={agents.includes(a)}
+                      onChange={(e) =>
+                        setAgents(
+                          e.target.checked
+                            ? [...agents, a]
+                            : agents.filter((v) => v !== a),
+                        )
+                      }
+                    />
+                    {a}
+                    {a === "Claude Code" ? " / CLI only" : ""}
+                  </label>
+                ))}
+              </fieldset>
+              {!edit && (
+                <label>
                   <input
                     type="checkbox"
-                    checked={agents.includes(a)}
-                    onChange={(e) =>
-                      setAgents(
-                        e.target.checked
-                          ? [...agents, a]
-                          : agents.filter((v) => v !== a),
-                      )
-                    }
+                    checked={includeEditor}
+                    onChange={(e) => setIncludeEditor(e.target.checked)}
                   />
-                  {a}
-                  {a === "Claude Code" ? " / CLI only" : ""}
+                  Install code-server (VS Code in a separate tab)
                 </label>
-              ))}
-            </fieldset>
-            <div className="actions">
-              <button className="primary">Check</button>
-            </div>
-          </form>
+              )}
+              <div className="actions">
+                <button className="primary">Check</button>
+              </div>
+            </form>
+          </>
         ) : (
           <>
             <p>
@@ -372,6 +478,12 @@ export function Wizard({
                 <p>Linux amd64 / systemd / Git / Bubblewrap</p>
                 <p>Workspace root {data.root}</p>
                 <p>Agents {agents.join(", ") || "None"}</p>
+                {includeEditor && (
+                  <p>
+                    code-server downloads from GitHub on the server. Allow 1 GiB
+                    for download and extraction.
+                  </p>
+                )}
                 <p>
                   Codex is a prerequisite for the standard package. DeepSeek and
                   Claude Code require separate installation.
@@ -402,13 +514,19 @@ export function Wizard({
                   Transfer the checked Linux package and verify its checksum.
                   Extract it and run the preflight from the package directory.
                 </p>
-                <code>bash install-linux.sh --check {data.root}</code>
+                <code>
+                  bash install-linux.sh --check {data.root}
+                  {extra}
+                </code>
                 <p>
                   For a fresh deployment, review the paths and install as
                   administrator. For an existing installation, stop jobs, back
                   up data and use the upgrade procedure.
                 </p>
-                <code>sudo bash install-linux.sh --install {data.root}</code>
+                <code>
+                  sudo bash install-linux.sh --install {data.root}
+                  {extra}
+                </code>
                 <p>Verify the server before saving the connection.</p>
                 <code>curl -fsS http://127.0.0.1:8787/api/v1/health</code>
                 <label>
@@ -427,7 +545,8 @@ export function Wizard({
                 <code>
                   {ssh.replace(
                     "ssh ",
-                    "ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 ",
+                    "ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 " +
+                      (includeEditor ? forward + " " : ""),
                   )}
                 </code>
                 <p>

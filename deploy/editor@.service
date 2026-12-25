@@ -1,0 +1,25 @@
+[Unit]
+Description=AgentGate isolated @ROLE@ editor
+PartOf=agentgate-editor-@ROLE@.socket
+
+[Service]
+User=@USER@
+Group=agentgate
+ExecStart=/opt/agentgate/agentgate -editor-worker=@ROLE@ -root @ROOT@
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeDirectory=agentgate-editor-@ROLE@-%i
+RuntimeDirectoryMode=0750
+UMask=0007
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=yes
+NoNewPrivileges=true
+InaccessiblePaths=@HIDDEN@
+ReadWritePaths=@ROOT@
+TasksMax=128
+MemoryMax=1G
+CPUQuota=100%
+KillMode=control-group
+TimeoutStopSec=5
