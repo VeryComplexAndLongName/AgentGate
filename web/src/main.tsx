@@ -768,24 +768,24 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                     )}
                   </div>
                 </div>
-                <dl className="workspace-summary">
-                  <div>
-                    <dt>Workspaces</dt>
-                    <dd>{data?.workspaces.length ?? "-"}</dd>
-                  </div>
+                <div className="workspace-summary">
+                  <a href="#workspaces" title="Show workspaces">
+                    <span>Workspaces</span>
+                    <span>{data?.workspaces.length ?? "-"}</span>
+                  </a>
                   {coding && (
-                    <div>
-                      <dt>Active tasks</dt>
-                      <dd>{activeTasks ?? "-"}</dd>
-                    </div>
+                    <a href="#tasks/running" title="Show running tasks">
+                      <span>Active tasks</span>
+                      <span>{activeTasks ?? "-"}</span>
+                    </a>
                   )}
-                  <div>
-                    <dt>Agents available</dt>
-                    <dd>
+                  <a href="#agents" title="Show agents">
+                    <span>Agents available</span>
+                    <span>
                       {data ? `${availableAgents}/${data.agents.length}` : "-"}
-                    </dd>
-                  </div>
-                </dl>
+                    </span>
+                  </a>
+                </div>
                 <img className="art" src="/network.svg" alt="" />
               </div>
             </section>
@@ -819,7 +819,7 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                 )
               )}
               {panel === "tasks" ? (
-                <Tasks />
+                <Tasks key={id} filter={id} />
               ) : panel === "workspaces" ? (
                 <section className="card workspace-list">
                   <div className="row">
