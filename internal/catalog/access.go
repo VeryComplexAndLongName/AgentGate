@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS developer_workspaces(
  workspace INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
  uid INTEGER NOT NULL REFERENCES users(id)
 );
+CREATE TABLE IF NOT EXISTS editor_trust(
+ uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+ trusted INTEGER NOT NULL CHECK(trusted IN (0,1)),
+ PRIMARY KEY(uid,workspace)
+);
 CREATE TABLE IF NOT EXISTS sessions(
  digest BLOB PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  expires INTEGER NOT NULL
@@ -454,7 +460,9 @@ func (u account) scope() int64 {
 
 func developerRoute(r *http.Request) bool {
 	path := r.URL.Path
-	if r.Method == "POST" && strings.HasPrefix(path, "/api/v1/workspaces/") && strings.HasSuffix(path, "/editor") {
+	if strings.HasPrefix(path, "/api/v1/workspaces/") &&
+		((r.Method == "POST" && strings.HasSuffix(path, "/editor")) ||
+			(r.Method == "PUT" && strings.HasSuffix(path, "/editor/trust"))) {
 		return true
 	}
 	if path == "/api/v1/settings/deepseek/check" || path == "/api/v1/settings/deepseek" || path == "/api/v1/workspaces" || path == "/api/v1/chats" || path == "/api/v1/tasks" || path == "/api/v1/tasks/stop" {

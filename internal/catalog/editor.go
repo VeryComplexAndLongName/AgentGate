@@ -26,7 +26,7 @@ type editorGrant struct {
 	user      account
 	login     []byte
 	workspace int64
-	folder    string
+	project   editor.Project
 }
 type editorSession struct {
 	editorGrant
@@ -49,16 +49,73 @@ func (s *chats) editorGateway(addr string) *editorGateway {
 	return &editorGateway{jobs: s, primary: "http://" + addr, host: net.JoinHostPort("127.0.0.2", port), grants: map[string]editorGrant{}, sessions: map[string]*editorSession{}}
 }
 
-func (g *editorGateway) folder(u account, id int64) string {
+func (g *editorGateway) project(u account, id int64) editor.Project {
+	var project editor.Project
 	if !u.Owner && !u.Developer {
-		return ""
+		return project
 	}
-	var folder string
-	if g.jobs.db.QueryRow(`SELECT w.path FROM workspaces w LEFT JOIN developer_workspaces d ON d.workspace=w.id
- WHERE w.id=? AND coalesce(d.uid,0)=?`, id, u.privateID()).Scan(&folder) != nil || !g.jobs.validFor(folder, u.privateID()) {
-		return ""
+	if g.jobs.db.QueryRow(`SELECT w.path,coalesce(t.trusted,1) FROM workspaces w
+ LEFT JOIN developer_workspaces d ON d.workspace=w.id
+ LEFT JOIN editor_trust t ON t.workspace=w.id AND t.uid=?
+ WHERE w.id=? AND coalesce(d.uid,0)=?`, u.ID, id, u.privateID()).Scan(&project.Folder, &project.Trusted) != nil || !g.jobs.validFor(project.Folder, u.privateID()) {
+		return editor.Project{}
 	}
-	return folder
+	return project
+}
+
+func (g *editorGateway) trust(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Trusted *bool `json:"trusted"`
+		Confirm bool  `json:"confirm"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	if input.Trusted == nil {
+		fail(w, 400, "Specify the project trust preference.")
+		return
+	}
+	u := actor(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	g.launching.Lock()
+	defer g.launching.Unlock()
+	current, authErr := g.jobs.auth.current(r)
+	project := g.project(u, id)
+	if err != nil || authErr != nil || current != u || project.Folder == "" {
+		fail(w, 404, "Workspace unavailable.")
+		return
+	}
+	if project.Trusted == *input.Trusted {
+		w.WriteHeader(204)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var affected []*editorSession
+	for _, s := range g.sessions {
+		if s.user.ID == u.ID && s.workspace == id && s.ctx.Err() == nil {
+			affected = append(affected, s)
+		}
+	}
+	if len(affected) > 0 && !input.Confirm {
+		fail(w, 409, "Save your changes first. Changing trust will close your VS Code sessions for this project.")
+		return
+	}
+	_, err = g.jobs.db.Exec(`INSERT INTO editor_trust(uid,workspace,trusted) VALUES(?,?,?)
+ ON CONFLICT(uid,workspace) DO UPDATE SET trusted=excluded.trusted`, u.ID, id, *input.Trusted)
+	if err != nil {
+		dbError(w)
+		return
+	}
+	for key, grant := range g.grants {
+		if grant.user.ID == u.ID && grant.workspace == id {
+			delete(g.grants, key)
+		}
+	}
+	for _, s := range affected {
+		s.cancel()
+	}
+	w.WriteHeader(204)
 }
 
 func (g *editorGateway) issue(w http.ResponseWriter, r *http.Request) {
@@ -72,8 +129,8 @@ func (g *editorGateway) issue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	folder := g.folder(u, id)
-	if err != nil || folder == "" {
+	project := g.project(u, id)
+	if err != nil || project.Folder == "" {
 		fail(w, 404, "Workspace unavailable.")
 		return
 	}
@@ -84,7 +141,7 @@ func (g *editorGateway) issue(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "Too many editor requests.")
 		return
 	}
-	g.grants[ticket] = editorGrant{user: u, login: sessionID(r), workspace: id, folder: folder}
+	g.grants[ticket] = editorGrant{user: u, login: sessionID(r), workspace: id, project: project}
 	g.mu.Unlock()
 	time.AfterFunc(30*time.Second, func() { g.mu.Lock(); delete(g.grants, ticket); g.mu.Unlock() })
 	respond(w, 201, map[string]string{"ticket": ticket})
@@ -92,7 +149,7 @@ func (g *editorGateway) issue(w http.ResponseWriter, r *http.Request) {
 
 func (g *editorGateway) authorized(grant editorGrant) bool {
 	u, err := g.jobs.auth.currentDigest(grant.login)
-	return err == nil && u == grant.user && g.jobs.editorAvailable() && g.folder(u, grant.workspace) == grant.folder
+	return err == nil && u == grant.user && g.jobs.editorAvailable() && g.project(u, grant.workspace) == grant.project
 }
 
 func (g *editorGateway) open(w http.ResponseWriter, r *http.Request) {
@@ -127,9 +184,12 @@ func (g *editorGateway) start(ctx context.Context, grant editorGrant) (*editorSe
 	// Serialize launches without blocking requests to already running editors.
 	g.launching.Lock()
 	defer g.launching.Unlock()
+	if !g.authorized(grant) {
+		return nil, editor.ErrUnavailable
+	}
 	g.mu.Lock()
 	for _, s := range g.sessions {
-		if s.ctx.Err() == nil && s.workspace == grant.workspace && s.user == grant.user && subtle.ConstantTimeCompare(s.login, grant.login) == 1 {
+		if s.ctx.Err() == nil && s.project == grant.project && s.workspace == grant.workspace && s.user == grant.user && subtle.ConstantTimeCompare(s.login, grant.login) == 1 {
 			g.mu.Unlock()
 			return s, nil
 		}
@@ -143,7 +203,7 @@ func (g *editorGateway) start(ctx context.Context, grant editorGrant) (*editorSe
 	if start == nil {
 		start = editor.Start
 	}
-	worker, err := start(ctx, grant.folder, grant.user.Developer)
+	worker, err := start(ctx, grant.project, grant.user.Developer)
 	if err != nil {
 		return nil, err
 	}

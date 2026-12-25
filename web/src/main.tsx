@@ -1,4 +1,4 @@
-import { EditorButton } from "./editor";
+import { EditorButton, EditorTrust } from "./editor";
 import { Settings } from "./settings";
 import { GitButton } from "./git";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -908,6 +908,9 @@ function Workbench({ user, logout }: { user: User; logout: () => void }) {
                             >
                               <Trash2 />
                             </button>
+                          )}
+                          {coding && data.health.editor && (
+                            <EditorTrust workspace={w} refresh={refresh} />
                           )}
                         </li>
                       ))}

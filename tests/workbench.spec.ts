@@ -137,6 +137,28 @@ test("server layout, project checks and deployment review", async ({
   service.health = { version: "0.5.0-preview", build: "test", editor: true };
   await page.reload();
   await expect(editor).toBeVisible();
+  const trust = page.getByRole("checkbox", {
+    name: "Trust this repository in VS Code",
+  });
+  await expect(trust).toBeChecked();
+  await page.route("**/api/v1/workspaces/1/editor/trust", (route) => {
+    const { trusted } = route.request().postDataJSON();
+    service.workspaces = [
+      {
+        id: 1,
+        path: "/srv/projects/example",
+        agent: "codex",
+        editorTrusted: trusted,
+      },
+    ];
+    return route.fulfill({ status: 204 });
+  });
+  await trust.click();
+  await expect(trust).not.toBeChecked();
+  await page.reload();
+  await expect(trust).not.toBeChecked();
+  await trust.click();
+  await expect(trust).toBeChecked();
   await page.route("**/api/v1/workspaces/1/editor", (route) =>
     route.fulfill({ status: 201, json: { ticket: "test-grant" } }),
   );

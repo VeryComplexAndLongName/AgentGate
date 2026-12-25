@@ -68,7 +68,7 @@ func (s *chats) createPrivateWorkspace(w http.ResponseWriter, r *http.Request, n
 		dbError(w)
 		return
 	}
-	respond(w, 201, workspace{id, name, agent})
+	respond(w, 201, workspace{id, name, agent, true})
 }
 
 // Legacy conversations and all unassigned registrations belong to the owner.
