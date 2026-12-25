@@ -44,6 +44,9 @@ test("review and cancel a queued task on a phone", async ({ page }) => {
   await page.goto("/#tasks");
   await expect(page.getByText(task.reason)).toBeVisible();
   await expect(page.getByText("test-model / high effort")).toBeVisible();
+  const row = page.locator(".task-row");
+  await expect(row).toHaveCSS("padding-inline-start", "12px");
+  await expect(row).toHaveCSS("padding-inline-end", "12px");
   await expect(
     page.getByRole("link", { name: "Open conversation for task 21" }),
   ).toHaveAttribute("href", "#chat/2");

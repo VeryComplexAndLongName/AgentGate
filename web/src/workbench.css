@@ -377,7 +377,7 @@
 .workbench .task-page .task-row {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  padding: 12px 0;
+  padding: 12px;
 }
 .workbench .task-row .tile {
   display: none;
