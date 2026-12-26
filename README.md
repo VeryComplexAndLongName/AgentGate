@@ -2,6 +2,10 @@
 
 **AgentGate runs coding agents on your own server. You work from a browser.**
 
+![AgentGate Workspace showing a Codex conversation and a task list with queued, running and completed tasks](docs/workspace-chat-tasks.png)
+
+*Sample data. Codex reports the test results for task #20 while task #21 runs and a DeepSeek request waits in the queue.*
+
 - [Start on your laptop, finish on your phone](docs/workflows.md#switch-between-devices). Your server keeps working after you shut down your laptop.
 - [Use your own infrastructure](docs/workflows.md#remote-development-on-a-private-vm). Your server stores the project and runs builds and tests.
 - [Choose Codex or DeepSeek](docs/workflows.md#workspaces-and-coding-agents). Use your own ChatGPT account for Codex or the shared DeepSeek connection.
@@ -9,8 +13,6 @@
 - [Review and publish changes](docs/workflows.md#git-review-and-ci). Inspect diffs, commit selected files and check CI.
 
 [Install on Linux](docs/linux.md#server-package) | [Try it locally](#build-and-run) | [Feature guide](docs/workflows.md) | [Articles](https://openspec-ui.dev/articles/?product=agentgate)
-
-![AgentGate - Git branches passing through two blue arches](docs/agentgate-cover.jpg)
 
 ## From laptop to phone
 
