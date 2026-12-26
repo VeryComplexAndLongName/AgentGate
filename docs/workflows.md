@@ -66,7 +66,7 @@ The first account created with the private, single-use setup code becomes the so
 In **Users**, choose **Viewer** (default) or **Developer**. The owner can change roles, reset passwords and disable or restore access. These changes revoke existing sessions. Stop a user's active and queued turns before disabling the account or changing its role. Disable accounts with retained workspaces or tasks to preserve their history.
 
 - **Viewer** can see the owner's workspace catalog and agent availability.
-- **Developer** opens **Workspaces / Add workspace**, enters a folder name and saves a personal key in **Settings / Credentials**. Select **Chat** to start DeepSeek. Each account sees only its own projects, conversations and tasks. A second device signed in to the same account sees the same history.
+- **Developer** opens **Workspaces / Add workspace**, enters a folder name and uses the DeepSeek connection configured by the owner. Select **Chat** to start DeepSeek. Each account sees only its own projects, conversations and tasks. A second device signed in to the same account sees the same history.
 - **Owner** can read every conversation and stop any coding turn. Only the initiating user can continue a conversation or approve its requests. Codex, repository cloning and saved Git credentials belong to the owner.
 
 Developers need the [isolated Linux runtime](linux.md#deepseek-coding-worker). [Access requirements](../openspec/specs/operator-access/spec.md)
@@ -80,10 +80,10 @@ Developers need the [isolated Linux runtime](linux.md#deepseek-coding-worker). [
 | Agent | Setup | What the status means |
 | --- | --- | --- |
 | Codex | In **Agents**, choose **Sign in with ChatGPT**. Complete the device flow on the official page. You can also sign in from the composer and keep your draft. | Available models and effort levels depend on your account. New Codex chats use ChatGPT by default. The owner can select a configured project key before the first message. Disconnect ChatGPT in **Agents** to sign out on the server. |
-| DeepSeek | Install the [ACP worker](linux.md#deepseek-coding-worker) and add a key under **Settings / Credentials**. Choose DeepSeek in a new chat. | A saved key indicates local configuration. The provider can still reject it when you send a message. Replace it in Settings if needed. Usage is billed separately. |
+| DeepSeek | Install the [ACP worker](linux.md#deepseek-coding-worker) and add a key under **Settings / Credentials**. DeepSeek is selected by default when available. Choose Codex before the first message to switch. | A saved key indicates local configuration. The provider can still reject it when you send a message. Replace it in Settings if needed. Usage is billed separately. |
 | Claude Code | Check **Agents** for CLI discovery or select it as a workspace preference. | The current release supports discovery and registration only. |
 
-For a missing or unreadable DeepSeek key, check the worker and the server encryption key. Users can replace or delete their own DeepSeek key. Only the owner can copy the owner key with password confirmation. See [credential handling](../SECURITY.md). Keep credentials out of prompts and project files.
+For a missing or unreadable DeepSeek key, check the worker and the server encryption key. Only the owner can manage the shared DeepSeek key. Copying it requires password confirmation. See [credential handling](../SECURITY.md). Keep credentials out of prompts and project files.
 
 ## Chat, approvals and recovery
 
