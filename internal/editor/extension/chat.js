@@ -2,6 +2,9 @@ const api = acquireVsCodeApi();
 const get = (selector) => document.querySelector(selector);
 const provider = get("#agent"),
   connection = get("#connection"),
+  model = get("#model"),
+  effort = get("#effort"),
+  retry = get("#retry"),
   message = get("textarea"),
   log = get("main"),
   status = get("output");
@@ -11,20 +14,63 @@ const send = get("#send"),
 let chat = 0,
   after = 0,
   reply,
-  active = false,
-  owner = false;
+  owner = false,
+  deepModels = [],
+  models = [];
 function selectDefaultAgent() {
   if (provider.querySelector('option[value="deepseek"]'))
     provider.value = "deepseek";
-  showConnection();
+  chooseAgent();
 }
-function showConnection() {
+function updateEfforts() {
+  const selected = models.find((item) => item.model === model.value);
+  const levels = selected?.supportedReasoningEfforts || [];
+  effort.replaceChildren();
+  for (const { reasoningEffort } of levels)
+    effort.add(new Option(reasoningEffort, reasoningEffort));
+  effort.hidden = !levels.length;
+  if (
+    levels.some(
+      (level) => level.reasoningEffort === selected.defaultReasoningEffort,
+    )
+  )
+    effort.value = selected.defaultReasoningEffort;
+}
+function showModels(items) {
+  models = items;
+  model.replaceChildren();
+  for (const item of models)
+    model.add(new Option(item.displayName || item.model, item.model));
+  model.hidden = !models.length;
+  const preferred = models.find((item) => item.isDefault);
+  if (preferred) model.value = preferred.model;
+  updateEfforts();
+}
+function chooseAgent() {
   connection.hidden = !owner || provider.value !== "codex";
+  status.textContent = "";
+  retry.hidden = true;
+  if (provider.value === "deepseek") {
+    showModels(deepModels);
+  } else if (!connection.hidden && connection.value === "project") {
+    showModels([]);
+    status.textContent = "Codex default model";
+  } else {
+    showModels([]);
+    status.textContent = "Loading Codex models...";
+    busy(true);
+    api.postMessage({ action: "models" });
+    return;
+  }
+  busy(false);
 }
-provider.onchange = showConnection;
+provider.onchange = connection.onchange = retry.onclick = chooseAgent;
+model.onchange = updateEfforts;
 function busy(value) {
-  active = value;
-  send.disabled = value || !provider.value;
+  const project = !connection.hidden && connection.value === "project";
+  send.disabled = value || !provider.value || (!project && !model.value);
+  model.disabled = effort.disabled = value;
+  retry.disabled = value;
   reset.disabled = value;
   provider.disabled = value || !!chat;
   provider.title = chat
@@ -50,20 +96,30 @@ function poll() {
 window.addEventListener("message", ({ data }) => {
   if (data.providers) {
     owner = Boolean(data.owner);
+    deepModels = data.models || [];
     connection.options[1].disabled = !data.projectAvailable;
     for (const id of data.providers)
       provider.add(new Option(id === "codex" ? "Codex" : "DeepSeek", id));
     selectDefaultAgent();
+    return;
+  }
+  if (data.models) {
+    showModels(data.models);
+    status.textContent = "";
     busy(false);
     return;
   }
   if (data.status === "stopping") return;
+  if (data.chat) chat = data.chat;
   if (data.error) {
     status.textContent = data.error;
+    retry.hidden =
+      provider.value !== "codex" ||
+      !!model.value ||
+      connection.value === "project";
     busy(false);
     return;
   }
-  if (data.chat) chat = data.chat;
   if (data.after) after = data.after;
   if (data.text) {
     if (data.replace) reply.textContent = "";
@@ -80,7 +136,7 @@ window.addEventListener("message", ({ data }) => {
 });
 send.onclick = () => {
   const text = message.value.trim();
-  if (active || !text || !provider.value) return;
+  if (send.disabled || !text) return;
   add("You", text);
   reply = add(provider.selectedOptions[0].text, "");
   message.value = "";
@@ -90,6 +146,8 @@ send.onclick = () => {
     action: "send",
     chat,
     provider: provider.value,
+    model: model.value,
+    effort: effort.value,
     connection: !chat && !connection.hidden ? connection.value : "",
     message: text,
   });
@@ -104,9 +162,7 @@ stop.onclick = () => api.postMessage({ action: "stop", chat });
 reset.onclick = () => {
   chat = after = 0;
   connection.value = "subscription";
-  selectDefaultAgent();
   log.replaceChildren();
-  status.textContent = "";
-  busy(false);
+  selectDefaultAgent();
 };
 api.postMessage({ action: "providers" });

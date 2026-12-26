@@ -184,13 +184,14 @@ type Account struct {
 	Plan string `json:"planType"`
 }
 type Model struct {
-	Model   string `json:"model"`
-	Name    string `json:"displayName"`
-	Default bool   `json:"isDefault"`
-	Effort  string `json:"defaultReasoningEffort"`
-	Levels  []struct {
-		Effort string `json:"reasoningEffort"`
-	} `json:"supportedReasoningEfforts"`
+	Model   string  `json:"model"`
+	Name    string  `json:"displayName"`
+	Default bool    `json:"isDefault"`
+	Effort  string  `json:"defaultReasoningEffort"`
+	Levels  []Level `json:"supportedReasoningEfforts"`
+}
+type Level struct {
+	Effort string `json:"reasoningEffort"`
 }
 
 func (c *Client) Account() (Account, error) {

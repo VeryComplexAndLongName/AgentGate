@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	chatagent "github.com/VeryComplexAndLongName/AgentGate/internal/agent"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/editor"
 )
 
@@ -23,12 +24,14 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 		jobs := g.jobs
 		switch p.Action {
 		case "providers":
-			reply := editor.Reply{Providers: []string{"codex", "deepseek"}, Owner: s.user.Owner}
+			reply := editor.Reply{Providers: []string{"codex", "deepseek"}, Owner: s.user.Owner, Models: deepseek.Models()}
 			if reply.Owner {
 				key, _, err := jobs.accounts.providerKey(true)
 				reply.ProjectAvailable = err == nil && key != "" && jobs.projectReady(false)
 			}
 			return reply
+		case "models":
+			return g.editorCodexModels(s)
 		case "send":
 			if p.Provider != "codex" && p.Provider != "deepseek" {
 				return editor.Reply{Error: "Choose an agent."}
@@ -37,10 +40,14 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 			if p.Chat != 0 {
 				id = strconv.FormatInt(p.Chat, 10)
 			}
-			input := turnInput{Workspace: s.workspace, Message: p.Message, Provider: p.Provider, Connection: p.Connection}
-			if p.Provider == "deepseek" {
-				// Match the web chat defaults for DeepSeek.
-				input.Model, input.Effort = "deepseek-flash", "high"
+			input := turnInput{
+				Workspace: s.workspace, Message: p.Message, Provider: p.Provider,
+				Connection: p.Connection, Model: p.Model, Effort: p.Effort,
+			}
+			if p.Provider == "deepseek" && p.Model == "" && p.Effort == "" {
+				// Older panels omit both settings.
+				defaults := deepseek.Models()[0]
+				input.Model, input.Effort = defaults.Model, defaults.Effort
 			}
 			result, err := jobs.submit(s.login, id, input)
 			if err != nil {
@@ -83,4 +90,33 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 		}
 		return editor.Reply{Error: "Conversation unavailable."}
 	}
+}
+
+func (g *editorGateway) editorCodexModels(s *editorSession) editor.Reply {
+	jobs := g.jobs
+	jobs.accountMu.Lock()
+	defer jobs.accountMu.Unlock()
+	jobs.mu.Lock()
+	busy := jobs.login != nil || (s.user.Developer && (jobs.run != nil || len(jobs.queue) > 0))
+	jobs.mu.Unlock()
+	if busy {
+		return editor.Reply{Error: "Wait for sign-in or the current task to finish, then retry."}
+	}
+	client, err := jobs.connectCodex(s.user)
+	if err != nil {
+		return editor.Reply{Error: "Cannot connect to Codex. Check Agents in AgentGate."}
+	}
+	defer client.Close()
+	account, err := client.Account()
+	if err != nil || account.Type != "chatgpt" {
+		return editor.Reply{Error: "Sign in with ChatGPT under Agents in AgentGate."}
+	}
+	models, err := client.Models()
+	if err != nil || len(models) == 0 {
+		return editor.Reply{Error: "No Codex models available. Check Agents in AgentGate."}
+	}
+	if s.ctx.Err() != nil || !g.authorized(s.editorGrant) {
+		return editor.Reply{Error: "Editor access expired."}
+	}
+	return editor.Reply{Models: models}
 }
