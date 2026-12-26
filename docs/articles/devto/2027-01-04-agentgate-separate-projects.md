@@ -1,7 +1,7 @@
 ---
 title: One server, two developers, separate projects
 published: false
-description: Set up a Developer account with a personal DeepSeek key and compare its task history with the owner's view.
+description: Set up a Developer account with access to shared DeepSeek and compare its task history with the owner's view.
 tags: opensource, selfhosted, ai, devops
 cover_image: https://openspec-ui.dev/static/img/articles/agentgate-separate-projects/cover.png
 canonical_url: https://openspec-ui.dev/articles/agentgate-separate-projects/
@@ -17,9 +17,9 @@ Use a server with the isolated Linux coding runtime configured. Prepare two sepa
 
 1. Alex opens **Users** and creates Mira's account with the **Developer** role. Choosing the default Viewer role would give Mira a view of the owner's catalog.
 2. Mira signs in separately and registers catalog under **Workspaces / Add workspace**.
-3. Mira saves her own DeepSeek key in **Settings / Credentials**. She opens **Chat** for catalog and selects DeepSeek.
+3. Alex saves the shared DeepSeek key in **Settings / Credentials**. Mira opens **Chat** for catalog and selects DeepSeek.
 
-The developer uses a personal key. Codex, managed Git credentials and repository cloning belong to the owner.
+Mira can use DeepSeek without seeing the key. For Codex she signs in with her own ChatGPT account under **Agents**. Managed Git credentials and repository cloning belong to the owner.
 
 ## Run one task from each login
 

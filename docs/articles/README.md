@@ -20,3 +20,26 @@ editorial holds, rescheduling and existing publication records.
 
 The first walkthrough is included for continuity. Adding a channel file is
 an editorial decision to schedule that piece.
+
+### AgentGate series
+
+The site and dev.to use the same UTC date for each topic. The dev.to publisher
+waits for the public article and the existing delay. The first walkthrough
+went live on 2026-12-24.
+
+| Date | Topic |
+| --- | --- |
+| 2026-12-28 | [AgentGate queue](site/2026-12-28-agentgate-queue.md) |
+| 2026-12-31 | [AgentGate server capacity](site/2026-12-31-agentgate-server-capacity.md) |
+| 2027-01-04 | [AgentGate separate projects](site/2027-01-04-agentgate-separate-projects.md) |
+| 2027-01-07 | [AgentGate openspec check](site/2027-01-07-agentgate-openspec-check.md) |
+| 2027-01-11 | [AgentGate pr review](site/2027-01-11-agentgate-pr-review.md) |
+| 2027-01-14 | [AgentGate vscode](site/2027-01-14-agentgate-vscode.md) |
+| 2027-01-18 | [AgentGate codex connection](site/2027-01-18-agentgate-codex-connection.md) |
+| 2027-01-21 | [AgentGate chat preferences](site/2027-01-21-agentgate-chat-preferences.md) |
+
+When moving an unpublished article, check editorial decisions and channel
+publication records first. Keep its slug and move the dated site and companion
+files together. Coordinate the same renames in the homepage repository. The
+importer rejects two dates for a single slug, and companion history uses the
+full filename. Leave published files in place.
