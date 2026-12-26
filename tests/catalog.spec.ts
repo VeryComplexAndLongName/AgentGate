@@ -516,11 +516,13 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
           effort: "high",
           message: "Check build",
         });
+        expect(data.connection).toBeUndefined();
         deepStarted = true;
         return route.fulfill({ status: 202, json: { id: 6 } });
       }
       expect(data).toMatchObject({
         model: "test",
+        connection: "subscription",
         effort: "high",
         message: "Run\ntests",
       });
@@ -581,7 +583,24 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     approved = true;
     return route.fulfill({ status: 204 });
   });
+  await page.route("**/api/v1/settings/openai", (route) =>
+    route.fulfill({ json: { saved: true, enabled: true } }),
+  );
   await page.getByRole("link", { name: /^Chat in/ }).click();
+  const connection = page.getByRole("combobox", { name: "Codex connection" });
+  await expect(connection).toHaveValue("subscription");
+  await expect(connection.locator('option[value="project"]')).toBeEnabled();
+  await page.getByLabel("Message", { exact: true }).fill("Draft");
+  await connection.selectOption("project");
+  await expect(connection).toHaveValue("project");
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(
+    "Draft",
+  );
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await expect(connection).toHaveValue("subscription");
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(
+    "Draft",
+  );
   await page.getByRole("button", { name: "Git in web" }).click();
   await expect(modal.getByText("untouched")).toBeVisible();
   await modal.getByRole("button", { name: "Close" }).click();
@@ -612,6 +631,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   ).toBeEnabled();
   await input.press("Enter");
   await expect(page.getByText("Waiting for you")).toBeVisible();
+  await expect(connection).toHaveCount(0);
   await page.reload();
   await page.getByRole("button", { name: "Allow once" }).click();
   await expect(page.getByText("Tests passed")).toBeVisible();
@@ -634,6 +654,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.getByRole("button", { name: "New chat" }).click();
   const agent = page.getByLabel("Coding agent");
   await agent.selectOption("deepseek");
+  await expect(connection).toHaveCount(0);
   await expect(page.getByText("DeepSeek worker unavailable.")).toBeVisible();
   await page.route("**/api/v1/settings/deepseek", (route) =>
     route.fulfill({

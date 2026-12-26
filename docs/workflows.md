@@ -79,7 +79,7 @@ Developers need the [isolated Linux runtime](linux.md#deepseek-coding-worker). [
 
 | Agent | Setup | What the status means |
 | --- | --- | --- |
-| Codex | In **Agents**, choose **Sign in with ChatGPT**. Complete the device flow on the official page. You can also sign in from the composer and keep your draft. | Available models and effort levels depend on your account. AgentGate requires ChatGPT sign-in for Codex. Disconnect ChatGPT in **Agents** to sign out on the server. |
+| Codex | In **Agents**, choose **Sign in with ChatGPT**. Complete the device flow on the official page. You can also sign in from the composer and keep your draft. | Available models and effort levels depend on your account. New Codex chats use ChatGPT by default. The owner can select a configured project key before the first message. Disconnect ChatGPT in **Agents** to sign out on the server. |
 | DeepSeek | Install the [ACP worker](linux.md#deepseek-coding-worker) and add a key under **Settings / Credentials**. Choose DeepSeek in a new chat. | A saved key indicates local configuration. The provider can still reject it when you send a message. Replace it in Settings if needed. Usage is billed separately. |
 | Claude Code | Check **Agents** for CLI discovery or select it as a workspace preference. | The current release supports discovery and registration only. |
 

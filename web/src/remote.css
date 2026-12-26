@@ -429,6 +429,10 @@ dialog {
   flex: 0 0 auto;
   max-width: 45%;
 }
+.conversation > .row > select[aria-label="Codex connection"] {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
 .conversation > .row > select[aria-label="Workspace"] {
   flex: 1;
   min-width: 72px;

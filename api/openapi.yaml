@@ -1237,6 +1237,13 @@ paths:
                                   {
                                     "workspace":
                                       { "type": "integer", "minimum": 1 },
+                                    "connection":
+                                      {
+                                        "type": "string",
+                                        "enum": ["subscription", "project"],
+                                        "default": "subscription",
+                                        "description": "New Codex chats only. Only the owner may explicitly select the billed project connection.",
+                                      },
                                   },
                                 "required": ["workspace"],
                               },
@@ -1495,7 +1502,7 @@ components:
       }
     Message:
       {
-        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers use private workspaces, individual ChatGPT connections for new Codex chats and shared DeepSeek. New owner Codex chats created by this endpoint use the project key when configured.",
+        "description": "Provider defaults to codex on new chats and follows the original provider on subsequent turns. DeepSeek requires a configured key, a supported model and effort. Developers use private workspaces, individual ChatGPT connections for new Codex chats and shared DeepSeek. New Codex chats default to ChatGPT. Existing conversations keep their original connection.",
         "type": "object",
         "properties":
           {
