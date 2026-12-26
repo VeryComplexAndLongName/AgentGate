@@ -49,7 +49,7 @@ The worker sees the checkout, its environment and the instructions supplied by A
 
 1. On your computer, send a task and wait for the conversation to show that it has started. Note the project and conversation title.
 2. On your phone, use a trusted SSH client that supports local forwarding. Configure a separate key for the phone and forward local `127.0.0.1:8787` to `127.0.0.1:8787` on the same VM. Keep the tunnel open while using the browser. See [Linux and SSH setup](linux.md#installation).
-3. Open [AgentGate on loopback](http://127.0.0.1:8787) and sign in with the same AgentGate owner credentials. Open **Chat** and select the conversation. You can check progress, respond to a pending request or stop the active task. A decision made on one device applies to all sessions. The server rejects a second answer to the same request.
+3. Open [AgentGate on loopback](http://127.0.0.1:8787) and sign in with the same AgentGate owner credentials. In **Workspace**, select **Conversations** in the chat panel and reopen the conversation. You can check progress, respond to a pending request or stop the active task. A decision made on one device applies to all sessions. The server rejects a second answer to the same request.
 
 | What you see | Where it lives |
 | --- | --- |
@@ -66,7 +66,7 @@ The first account created with the private, single-use setup code becomes the so
 In **Users**, choose **Viewer** (default) or **Developer**. The owner can change roles, reset passwords and disable or restore access. These changes revoke existing sessions. Stop a user's active and queued turns before disabling the account or changing its role. Disable accounts with retained workspaces or tasks to preserve their history.
 
 - **Viewer** can see the owner's workspace catalog and agent availability.
-- **Developer** opens **Workspaces / Add workspace**, enters a folder name and uses the DeepSeek connection configured by the owner. For Codex, sign in with your own ChatGPT account under **Agents**. Open **Chat** and choose either available agent. Each account sees only its own projects, conversations and tasks. A second device signed in to the same account sees the same history.
+- **Developer** opens **Workspaces / Add workspace**, enters a folder name and uses the DeepSeek connection configured by the owner. For Codex, sign in with your own ChatGPT account under **Agents**. Choose **Use in chat** beside the workspace and select an available agent. Each account sees only its own projects, conversations and tasks. A second device signed in to the same account sees the same history.
 - **Owner** can read every conversation and stop any coding turn. Only the initiating user can continue a conversation or approve its requests. Only the owner can clone repositories through AgentGate, manage Git credentials or choose the paid OpenAI project connection.
 
 Developers need the [isolated Linux runtime](linux.md#deepseek-coding-worker). [Access requirements](../openspec/specs/operator-access/spec.md)
@@ -93,7 +93,7 @@ For a missing or unreadable DeepSeek key, check the worker and the server encryp
 
 **Billing.** Every new Codex chat starts with **ChatGPT subscription**. Only the owner can select **Project key (paid API)** before the first message. This connection uses its default model. A new chat resets the connection even when Codex remains selected.
 
-1. Open **Chat** beside a workspace or choose **New chat**. Select the workspace, coding agent, available model and reasoning effort. An existing conversation stays with its original workspace and provider. Start a new conversation to switch.
+1. Choose **Use in chat** beside a workspace or choose **New chat**. Select the workspace, coding agent, available model and reasoning effort. An existing conversation stays with its original workspace and provider. Start a new conversation to switch.
 2. Press Enter to send or Shift+Enter for a new line. The server runs one turn at a time. Follow response previews, commands, results, plans, file changes and diffs as the agent reports them. Open an activity row to inspect its details. Codex uses App Server and DeepSeek uses ACP.
 3. Review each request before choosing **Allow once** or **Decline**. Reply to non-secret questions in the conversation. A pending decision can wait for your return. Git transfers have a separate approval and timeout.
 4. Use **Stop task** to interrupt. Check the checkout and remote before retrying. Completed edits and submitted transfers may survive interruption. Restarting the server marks unfinished work interrupted and preserves the conversation without replaying the prompt.
@@ -102,7 +102,7 @@ The transcript renders Markdown, including headings, lists, links, tables and co
 
 ## Tasks and queue
 
-Open **Tasks** from the collapsible menu. Developers see their own launches. The owner sees all accounts. Each accepted coding turn has a separate ID, even in a continuing conversation. History starts with the first launch recorded by the server. Earlier conversations remain in **Chat**. Tasks also records repository clones and direct Git changes. Read-only status checks and previews are excluded. Agent Git activity appears inside its parent conversation.
+Open **Tasks** in Workspace or **All tasks** in the side menu. Developers see their own launches. The owner sees all accounts. Each accepted coding turn has a separate ID, even in a continuing conversation. History starts with the first launch recorded by the server. Use **Conversations** in the chat panel to reopen earlier chats. Tasks also records repository clones and direct Git changes. Read-only status checks and previews are excluded. Agent Git activity appears inside its parent conversation.
 
 Filter by status and browse 25 launches per page. The list shows the project, operator, operation, model and effort or Git branch where available, submission or start time, finish time and duration. Times use the browser's local time zone. Open a conversation to see the result. The task list omits prompts, credentials and command output. Forgetting a workspace removes its linked tasks and chats.
 

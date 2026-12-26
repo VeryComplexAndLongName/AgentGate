@@ -17,7 +17,7 @@ Use a server with the isolated Linux coding runtime configured. Prepare two sepa
 
 1. Alex opens **Users** and creates Mira's account with the **Developer** role. Choosing the default Viewer role would give Mira a view of the owner's catalog.
 2. Mira signs in separately and registers catalog under **Workspaces / Add workspace**.
-3. Alex saves the shared DeepSeek key in **Settings / Credentials**. Mira opens **Chat** for catalog and selects DeepSeek.
+3. Alex saves the shared DeepSeek key in **Settings / Credentials**. Mira selects **Use in chat** for catalog and selects DeepSeek.
 
 Mira can use DeepSeek without seeing the key. For Codex she signs in with her own ChatGPT account under **Agents**. Managed Git credentials and repository cloning belong to the owner.
 

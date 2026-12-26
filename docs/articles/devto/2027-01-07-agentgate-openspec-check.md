@@ -47,7 +47,7 @@ The new report shows one passing change. The example now gives a reviewer someth
 
 ## Run the second check
 
-Click **Diagnostics** in the Workbench card. Validation checks the OpenSpec files. Diagnostics checks workspace readiness through OpenSpec Workbench. Inspect any blockers and resolve them before proceeding.
+Click **Diagnostics** under **Project checks**. Validation checks the OpenSpec files. Diagnostics checks workspace readiness through OpenSpec Workbench. Inspect any blockers and resolve them before proceeding.
 
 Review the change and tasks with the person responsible for approval. Then open the chat and ask the agent to read `trim-postcodes`, write a regression test for the exact example, implement the approved tasks and report test results. Keep the checkout free of competing edits while it works.
 

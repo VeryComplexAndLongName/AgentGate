@@ -20,7 +20,7 @@ Mira signs in with her own account. In **Workspaces / Add workspace** she enters
 
 ## Compare the same task from both accounts
 
-Mira opens **Chat** for catalog, selects DeepSeek and asks it to list the tests for out-of-stock products without changing files. Alex is already running tests in shop.
+Mira selects **Use in chat** for catalog, selects DeepSeek and asks it to list the tests for out-of-stock products without changing files. Alex is already running tests in shop.
 
 ![Alex sees Mira's queued catalog task and the running shop task](cover.png)
 

@@ -42,7 +42,7 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 ```
 
 Leave the tunnel open and visit `http://127.0.0.1:8787` in your browser.
-Add the checkout in **Workspaces**, open **Chat** and choose your agent.
+Select **Add workspace** to register the checkout. In **Workspaces**, choose **Use in chat** and select your agent.
 
 ![AgentGate Workspaces with the Add workspace button](https://openspec-ui.dev/static/img/articles/agentgate-from-laptop-to-phone/workspaces.png)
 
@@ -62,7 +62,7 @@ the phone. Forward `127.0.0.1:8787` on the phone to `127.0.0.1:8787` on the
 same server. Keep that tunnel open.
 
 Open the same address in the phone's browser. Sign in with the same AgentGate
-account and select your conversation in **Chat**.
+account. In **Workspace**, open **Conversations** in the chat panel and select your conversation.
 
 If the agent is waiting for approval, inspect the command and choose
 **Allow once** or **Decline**. If the run has finished, compare its exit code

@@ -16,7 +16,7 @@
 
 Ask an agent to refactor a module and run the test suite. Once the server accepts the task, you can turn off your laptop. Keep the server online. A restart interrupts active work.
 
-On your phone, connect to the same server over SSH and sign in with the same AgentGate account. Open **Chat** to inspect changes, read the results or answer an approval request. The agent can wait for your decision.
+On your phone, connect to the same server over SSH and sign in with the same AgentGate account. Open **Conversations** in the Workspace chat panel to inspect changes, read the results or answer an approval request. The agent can wait for your decision.
 
 ## What runs where
 
@@ -71,7 +71,7 @@ Open [AgentGate](http://127.0.0.1:8787). The listener accepts connections only o
 1. **Create the owner.** Use the private setup-code file in the data directory once. Choose a username and a password of at least 12 characters.
 2. **Connect an agent.** In **Agents**, choose **Sign in with ChatGPT** and complete the sign-in on the official OpenAI page. Your plan and limits apply. For DeepSeek, [install the worker](docs/linux.md#deepseek-coding-worker) and save the shared key under **Settings / Credentials** as owner.
 3. **Choose a project.** In **Workspaces**, select **Add workspace** for an existing checkout or **Clone repository** for GitHub, GitLab.com or configured Gitea. See [private repositories and saved credentials](docs/git.md#direct-connections).
-4. **Send a task.** Open **Chat**, choose the agent, model and effort, and press Enter to send. Start a new conversation to switch providers. See [chat, approvals and recovery](docs/workflows.md#chat-approvals-and-recovery).
+4. **Send a task.** Select **Use in chat** beside the checkout, choose the agent, model and effort, and press Enter to send. Start a new conversation to switch providers. See [chat, approvals and recovery](docs/workflows.md#chat-approvals-and-recovery).
 
 ## Development
 
