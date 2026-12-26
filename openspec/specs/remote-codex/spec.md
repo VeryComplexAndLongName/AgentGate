@@ -110,11 +110,11 @@ The service SHALL default new Codex conversations to ChatGPT and require an expl
 - **THEN** the project option is unavailable and the server rejects an attempt to select it
 
 ### Requirement: Default chat agent
-The web composer and VS Code extension SHALL select DeepSeek for new conversations when offered and preserve the original provider for existing chats.
+The web composer and VS Code extension SHALL use the last explicitly selected available agent for new conversations, otherwise prefer DeepSeek when offered and preserve the original provider for existing chats.
 
 #### Scenario: Switch agent
-- **WHEN** a user starts a new conversation after using Codex
-- **THEN** DeepSeek is selected if offered and the user may select Codex before sending
+- **WHEN** a user starts a new conversation after choosing Codex in either interface
+- **THEN** Codex is selected when available and the user may select DeepSeek before sending
 
 #### Scenario: Continue a conversation
 - **WHEN** a user reopens a chat

@@ -1076,6 +1076,23 @@ paths:
               schema: { $ref: "#/components/schemas/CloneJob" }
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /preferences/agent:
+    put:
+      operationId: saveAgentPreference
+      security: [{ session: [], writeHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent]
+              properties:
+                agent: { type: string, enum: [codex, deepseek] }
+      responses:
+        "204": { description: Saved the current user's preferred chat agent. }
+        "400": { description: Unknown coding agent. }
+        default: { $ref: "#/components/responses/Error" }
   /preferences/models:
     get:
       operationId: getModelPreferences
@@ -1087,6 +1104,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  agent: { type: string, enum: [codex, deepseek] }
                   codex: { $ref: "#/components/schemas/ModelPreference" }
                   deepseek: { $ref: "#/components/schemas/ModelPreference" }
         default: { $ref: "#/components/responses/Error" }

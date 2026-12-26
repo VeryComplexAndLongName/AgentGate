@@ -33,6 +33,11 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 			}
 			available["deepseek"] = reply.Models
 			reply.Preferences = jobs.modelPreferences(s.user.ID)
+			agent, err := jobs.preferredAgent(s.user.ID)
+			if err != nil || reply.Preferences == nil {
+				return editor.Reply{Error: "Cannot load chat preferences."}
+			}
+			reply.Agent = agent
 			return reply
 		case "models":
 			reply := jobs.subscriptionModels(s.user)
@@ -41,6 +46,14 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 			}
 			available["codex"] = reply.Models
 			return reply
+		case "agent":
+			if p.Provider != "codex" && p.Provider != "deepseek" {
+				return editor.Reply{Error: "Choose an agent."}
+			}
+			if jobs.saveAgent(s.user.ID, p.Provider) != nil {
+				return editor.Reply{Error: "Cannot save agent preference."}
+			}
+			return editor.Reply{Saved: true}
 		case "preference":
 			if !supportsPreference(available[p.Provider], p.Model, p.Effort) {
 				return editor.Reply{Error: "Model or effort unavailable."}
