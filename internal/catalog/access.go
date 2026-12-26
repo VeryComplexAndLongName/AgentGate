@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS editor_trust(
  trusted INTEGER NOT NULL CHECK(trusted IN (0,1)),
  PRIMARY KEY(uid,workspace)
 );
+CREATE TABLE IF NOT EXISTS editor_preferences(
+ uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ provider TEXT NOT NULL CHECK(provider IN ('codex','deepseek')),
+ model TEXT NOT NULL, effort TEXT NOT NULL,
+ PRIMARY KEY(uid,provider)
+);
 CREATE TABLE IF NOT EXISTS sessions(
  digest BLOB PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  expires INTEGER NOT NULL

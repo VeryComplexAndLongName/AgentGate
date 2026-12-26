@@ -20,19 +20,25 @@ type Prompt struct {
 	Action, Provider, Message, Connection, Model, Effort string
 	Chat, After                                          int64
 }
+type Preference struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
 type Reply struct {
-	Models           []codex.Model `json:"models,omitempty"`
-	Providers        []string      `json:"providers,omitempty"`
-	Owner            bool          `json:"owner,omitempty"`
-	ProjectAvailable bool          `json:"projectAvailable,omitempty"`
-	Error            string        `json:"error,omitempty"`
-	Chat             int64         `json:"chat,omitempty"`
-	Status           string        `json:"status,omitempty"`
-	Text             string        `json:"text,omitempty"`
-	After            int64         `json:"after,omitempty"`
-	Pending          bool          `json:"pending,omitempty"`
-	Replace          bool          `json:"replace,omitempty"`
-	More             bool          `json:"more,omitempty"`
+	Preferences      map[string]Preference `json:"preferences,omitempty"`
+	Saved            bool                  `json:"saved,omitempty"`
+	Models           []codex.Model         `json:"models,omitempty"`
+	Providers        []string              `json:"providers,omitempty"`
+	Owner            bool                  `json:"owner,omitempty"`
+	ProjectAvailable bool                  `json:"projectAvailable,omitempty"`
+	Error            string                `json:"error,omitempty"`
+	Chat             int64                 `json:"chat,omitempty"`
+	Status           string                `json:"status,omitempty"`
+	Text             string                `json:"text,omitempty"`
+	After            int64                 `json:"after,omitempty"`
+	Pending          bool                  `json:"pending,omitempty"`
+	Replace          bool                  `json:"replace,omitempty"`
+	More             bool                  `json:"more,omitempty"`
 }
 
 func agentSocket(ctx context.Context, cancel context.CancelFunc, control io.Reader, ready io.Writer) (string, func(), error) {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	chatagent "github.com/VeryComplexAndLongName/AgentGate/internal/agent"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/deepseek"
 	"github.com/VeryComplexAndLongName/AgentGate/internal/editor"
 )
@@ -13,6 +14,7 @@ import (
 // editor instance even if the same account has other chats in the project.
 func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) editor.Reply {
 	chats := map[int64]bool{}
+	available := map[string][]codex.Model{}
 	return func(p editor.Prompt) editor.Reply {
 		if s.ctx.Err() != nil || !s.agents || !s.project.Trusted || !g.authorized(s.editorGrant) {
 			s.cancel()
@@ -29,9 +31,23 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 				key, _, err := jobs.accounts.providerKey(true)
 				reply.ProjectAvailable = err == nil && key != "" && jobs.projectReady(false)
 			}
+			available["deepseek"] = reply.Models
+			reply.Preferences = jobs.editorPreferences(s.user.ID)
 			return reply
 		case "models":
-			return g.editorCodexModels(s)
+			reply := g.editorCodexModels(s)
+			available["codex"] = reply.Models
+			return reply
+		case "preference":
+			if !supportsPreference(available[p.Provider], p.Model, p.Effort) {
+				return editor.Reply{Error: "Model or effort unavailable."}
+			}
+			_, err := jobs.db.Exec(`INSERT INTO editor_preferences(uid,provider,model,effort) VALUES(?,?,?,?)
+				ON CONFLICT(uid,provider) DO UPDATE SET model=excluded.model,effort=excluded.effort`, s.user.ID, p.Provider, p.Model, p.Effort)
+			if err != nil {
+				return editor.Reply{Error: "Cannot save model preferences."}
+			}
+			return editor.Reply{Saved: true}
 		case "send":
 			if p.Provider != "codex" && p.Provider != "deepseek" {
 				return editor.Reply{Error: "Choose an agent."}
@@ -119,4 +135,39 @@ func (g *editorGateway) editorCodexModels(s *editorSession) editor.Reply {
 		return editor.Reply{Error: "Editor access expired."}
 	}
 	return editor.Reply{Models: models}
+}
+
+func (s *chats) editorPreferences(uid int64) map[string]editor.Preference {
+	rows, err := s.db.Query("SELECT provider,model,effort FROM editor_preferences WHERE uid=?", uid)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	result := map[string]editor.Preference{}
+	for rows.Next() {
+		var provider string
+		var choice editor.Preference
+		if err := rows.Scan(&provider, &choice.Model, &choice.Effort); err != nil {
+			return nil
+		}
+		result[provider] = choice
+	}
+	return result
+}
+
+func supportsPreference(models []codex.Model, model, effort string) bool {
+	for _, m := range models {
+		if m.Model != model || model == "" {
+			continue
+		}
+		if len(m.Levels) == 0 {
+			return effort == ""
+		}
+		for _, level := range m.Levels {
+			if level.Effort == effort {
+				return true
+			}
+		}
+	}
+	return false
 }

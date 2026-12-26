@@ -16,7 +16,9 @@ let chat = 0,
   reply,
   owner = false,
   deepModels = [],
-  models = [];
+  models = [],
+  preferences = {},
+  saving = false;
 function selectDefaultAgent() {
   if (provider.querySelector('option[value="deepseek"]'))
     provider.value = "deepseek";
@@ -42,9 +44,28 @@ function showModels(items) {
   for (const item of models)
     model.add(new Option(item.displayName || item.model, item.model));
   model.hidden = !models.length;
-  const preferred = models.find((item) => item.isDefault);
+  const saved = preferences[provider.value];
+  const preferred =
+    models.find((item) => item.model === saved?.model) ||
+    models.find((item) => item.isDefault);
   if (preferred) model.value = preferred.model;
   updateEfforts();
+  if (
+    saved?.model === model.value &&
+    Array.from(effort.options).some((option) => option.value === saved.effort)
+  )
+    effort.value = saved.effort;
+}
+function savePreference() {
+  const choice = { model: model.value, effort: effort.value };
+  preferences[provider.value] = choice;
+  saving = true;
+  busy(true);
+  api.postMessage({
+    action: "preference",
+    provider: provider.value,
+    ...choice,
+  });
 }
 function chooseAgent() {
   connection.hidden = !owner || provider.value !== "codex";
@@ -65,7 +86,11 @@ function chooseAgent() {
   busy(false);
 }
 provider.onchange = connection.onchange = retry.onclick = chooseAgent;
-model.onchange = updateEfforts;
+model.onchange = () => {
+  updateEfforts();
+  savePreference();
+};
+effort.onchange = savePreference;
 function busy(value) {
   const project = !connection.hidden && connection.value === "project";
   send.disabled = value || !provider.value || (!project && !model.value);
@@ -77,7 +102,7 @@ function busy(value) {
     ? "Use New chat to switch agents"
     : "Choose a coding agent";
   connection.disabled = provider.disabled;
-  stop.hidden = !value || !chat;
+  stop.hidden = !value || !chat || saving;
 }
 function add(label, text) {
   const row = document.createElement("article");
@@ -96,11 +121,20 @@ function poll() {
 window.addEventListener("message", ({ data }) => {
   if (data.providers) {
     owner = Boolean(data.owner);
+    preferences = data.preferences || {};
     deepModels = data.models || [];
     connection.options[1].disabled = !data.projectAvailable;
     for (const id of data.providers)
       provider.add(new Option(id === "codex" ? "Codex" : "DeepSeek", id));
     selectDefaultAgent();
+    return;
+  }
+  if (saving) {
+    saving = false;
+    status.textContent = data.saved
+      ? ""
+      : "Could not save your selection. Reopen the panel to retry.";
+    busy(false);
     return;
   }
   if (data.models) {

@@ -85,6 +85,22 @@ func TestOwnerEditorConnection(t *testing.T) {
 	if models.Error != "" || len(models.Models) != 1 || models.Models[0].Model != "test" || len(models.Models[0].Levels) != 1 || models.Models[0].Levels[0].Effort != "high" {
 		t.Fatal(models)
 	}
+	for _, choice := range []editor.Prompt{
+		{Action: "preference", Provider: "codex", Model: "test", Effort: "high"},
+		{Action: "preference", Provider: "deepseek", Model: "deepseek-v4-pro", Effort: "low"},
+	} {
+		if reply := handle(choice); !reply.Saved {
+			t.Fatal(reply)
+		}
+	}
+	if reply := handle(editor.Prompt{Action: "preference", Provider: "codex", Model: "test", Effort: "invalid"}); reply.Saved {
+		t.Fatal(reply)
+	}
+	reopened := g.agentHandler(&editorSession{ctx: ctx, cancel: cancel, editorGrant: editorGrant{user: u, login: login, agents: true, workspace: 1, project: g.project(u, 1)}})
+	prefs := reopened(editor.Prompt{Action: "providers"}).Preferences
+	if prefs["codex"].Model != "test" || prefs["codex"].Effort != "high" || prefs["deepseek"].Model != "deepseek-v4-pro" || prefs["deepseek"].Effort != "low" || len(jobs.editorPreferences(u.ID+1)) != 0 {
+		t.Fatal(prefs)
+	}
 	p := editor.Prompt{Action: "send", Provider: "codex", Message: "hello", Model: "test", Effort: "high"}
 	for _, choice := range []string{"", "subscription", "project"} {
 		p.Connection = choice
