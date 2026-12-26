@@ -598,7 +598,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.route("**/api/v1/settings/openai", (route) =>
     route.fulfill({ json: { saved: true, enabled: true } }),
   );
-  await page.getByRole("link", { name: /^Chat in/ }).click();
+  const openChat = page.getByRole("link", { name: /^Chat in/ });
+  await openChat.click();
+  await expect(openChat).toHaveCount(0);
   const agent = page.getByLabel("Coding agent");
   await expect(agent).toHaveValue("deepseek");
   await agent.selectOption("codex");
@@ -675,6 +677,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     }),
   );
   await page.getByRole("button", { name: "New chat" }).click();
+  await expect(agent).toBeEnabled();
   await expect(agent).toHaveValue("deepseek");
   await expect(connection).toHaveCount(0);
   await expect(page.getByText("DeepSeek worker unavailable.")).toBeVisible();
