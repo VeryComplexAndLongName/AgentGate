@@ -32,18 +32,20 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 				reply.ProjectAvailable = err == nil && key != "" && jobs.projectReady(false)
 			}
 			available["deepseek"] = reply.Models
-			reply.Preferences = jobs.editorPreferences(s.user.ID)
+			reply.Preferences = jobs.modelPreferences(s.user.ID)
 			return reply
 		case "models":
-			reply := g.editorCodexModels(s)
+			reply := jobs.subscriptionModels(s.user)
+			if s.ctx.Err() != nil || !g.authorized(s.editorGrant) {
+				return editor.Reply{Error: "Editor access expired."}
+			}
 			available["codex"] = reply.Models
 			return reply
 		case "preference":
 			if !supportsPreference(available[p.Provider], p.Model, p.Effort) {
 				return editor.Reply{Error: "Model or effort unavailable."}
 			}
-			_, err := jobs.db.Exec(`INSERT INTO editor_preferences(uid,provider,model,effort) VALUES(?,?,?,?)
-				ON CONFLICT(uid,provider) DO UPDATE SET model=excluded.model,effort=excluded.effort`, s.user.ID, p.Provider, p.Model, p.Effort)
+			err := jobs.savePreference(s.user.ID, p.Provider, editor.Preference{Model: p.Model, Effort: p.Effort})
 			if err != nil {
 				return editor.Reply{Error: "Cannot save model preferences."}
 			}
@@ -108,17 +110,16 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 	}
 }
 
-func (g *editorGateway) editorCodexModels(s *editorSession) editor.Reply {
-	jobs := g.jobs
+func (jobs *chats) subscriptionModels(user account) editor.Reply {
 	jobs.accountMu.Lock()
 	defer jobs.accountMu.Unlock()
 	jobs.mu.Lock()
-	busy := jobs.login != nil || (s.user.Developer && (jobs.run != nil || len(jobs.queue) > 0))
+	busy := jobs.login != nil || (user.Developer && (jobs.run != nil || len(jobs.queue) > 0))
 	jobs.mu.Unlock()
 	if busy {
 		return editor.Reply{Error: "Wait for sign-in or the current task to finish, then retry."}
 	}
-	client, err := jobs.connectCodex(s.user)
+	client, err := jobs.connectCodex(user)
 	if err != nil {
 		return editor.Reply{Error: "Cannot connect to Codex. Check Agents in AgentGate."}
 	}
@@ -131,43 +132,5 @@ func (g *editorGateway) editorCodexModels(s *editorSession) editor.Reply {
 	if err != nil || len(models) == 0 {
 		return editor.Reply{Error: "No Codex models available. Check Agents in AgentGate."}
 	}
-	if s.ctx.Err() != nil || !g.authorized(s.editorGrant) {
-		return editor.Reply{Error: "Editor access expired."}
-	}
 	return editor.Reply{Models: models}
-}
-
-func (s *chats) editorPreferences(uid int64) map[string]editor.Preference {
-	rows, err := s.db.Query("SELECT provider,model,effort FROM editor_preferences WHERE uid=?", uid)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	result := map[string]editor.Preference{}
-	for rows.Next() {
-		var provider string
-		var choice editor.Preference
-		if err := rows.Scan(&provider, &choice.Model, &choice.Effort); err != nil {
-			return nil
-		}
-		result[provider] = choice
-	}
-	return result
-}
-
-func supportsPreference(models []codex.Model, model, effort string) bool {
-	for _, m := range models {
-		if m.Model != model || model == "" {
-			continue
-		}
-		if len(m.Levels) == 0 {
-			return effort == ""
-		}
-		for _, level := range m.Levels {
-			if level.Effort == effort {
-				return true
-			}
-		}
-	}
-	return false
 }
