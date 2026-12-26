@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS editor_trust(
  trusted INTEGER NOT NULL CHECK(trusted IN (0,1)),
  PRIMARY KEY(uid,workspace)
 );
+CREATE TABLE IF NOT EXISTS chat_agent_preferences(
+ uid INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ agent TEXT NOT NULL CHECK(agent IN ('codex','deepseek'))
+);
 CREATE TABLE IF NOT EXISTS editor_preferences(
  uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  provider TEXT NOT NULL CHECK(provider IN ('codex','deepseek')),
@@ -480,6 +484,9 @@ func (u account) scope() int64 {
 
 func developerRoute(r *http.Request) bool {
 	path := r.URL.Path
+	if path == "/api/v1/preferences/agent" && r.Method == "PUT" {
+		return true
+	}
 	if path == "/api/v1/preferences/models" && (r.Method == "GET" || r.Method == "PUT") {
 		return true
 	}

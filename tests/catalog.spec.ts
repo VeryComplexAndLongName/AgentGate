@@ -508,13 +508,18 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     deepseek: { model: "deepseek-v4-pro", effort: "low" },
     codex: { model: "test", effort: "high" },
   };
+  let preferredAgent = "";
+  await page.route("**/api/v1/preferences/agent", (route) => {
+    preferredAgent = route.request().postDataJSON().agent;
+    return route.fulfill({ status: 204 });
+  });
   await page.route("**/api/v1/preferences/models", (route) => {
     if (route.request().method() === "PUT") {
       const { provider, model, effort } = route.request().postDataJSON();
       preferences[provider] = { model, effort };
       return route.fulfill({ status: 204 });
     }
-    return route.fulfill({ json: preferences });
+    return route.fulfill({ json: { ...preferences, agent: preferredAgent } });
   });
   let deepStarted = false;
   let started = false,
@@ -614,8 +619,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     "Draft",
   );
   await page.getByRole("button", { name: "New chat", exact: true }).click();
-  await expect(agent).toHaveValue("deepseek");
-  await agent.selectOption("codex");
+  await expect(agent).toHaveValue("codex");
   await expect(connection).toHaveValue("subscription");
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue(
     "Draft",
@@ -678,7 +682,8 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   );
   await page.getByRole("button", { name: "New chat" }).click();
   await expect(agent).toBeEnabled();
-  await expect(agent).toHaveValue("deepseek");
+  await expect(agent).toHaveValue("codex");
+  await agent.selectOption("deepseek");
   await expect(connection).toHaveCount(0);
   await expect(page.getByText("DeepSeek worker unavailable.")).toBeVisible();
   await page.route("**/api/v1/settings/deepseek", (route) =>
