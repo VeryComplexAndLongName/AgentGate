@@ -38,6 +38,19 @@ func TestOwnerEditorConnection(t *testing.T) {
 	}
 	admin.do("POST", "workspaces", fmt.Sprintf(`{"path":%q,"agent":"codex"}`, folder), 201)
 	admin.do("PUT", "settings/openai", `{"token":"test-project-key"}`, 204)
+	admin.do("POST", "chats", `{"workspace":1,"message":"default"}`, 202)
+	admin.do("POST", "chats/1/interrupt", "{}", 204)
+	admin.do("POST", "chats", `{"workspace":1,"message":"project","connection":"project"}`, 202)
+	admin.do("POST", "chats/2/interrupt", "{}", 204)
+	admin.do("POST", "chats/2/messages", `{"message":"switch","connection":"subscription"}`, 400)
+	admin.do("POST", "chats", `{"workspace":1,"message":"wrong","provider":"deepseek","connection":"project"}`, 400)
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM project_chats WHERE chat=2").Scan(&count); err != nil || count != 1 {
+		t.Fatal("explicit project route missing", err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM project_chats WHERE chat=1").Scan(&count); err != nil || count != 0 {
+		t.Fatal("default used project billing", err)
+	}
 	r := httptest.NewRequest("GET", "/", nil)
 	r.AddCookie(admin.cookie)
 	login := sessionID(r)

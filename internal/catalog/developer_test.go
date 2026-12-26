@@ -81,6 +81,7 @@ func TestDeveloperScope(t *testing.T) {
 	dev.do("POST", "chats", `{"workspace":2,"provider":"codex","message":"test"}`, 409)
 	dev.do("GET", "codex", "", 409)
 	signedIn = true
+	dev.do("POST", "chats", `{"workspace":2,"message":"project","provider":"codex","connection":"project"}`, 403)
 	dev.do("POST", "chats", `{"workspace":2,"provider":"codex","message":"personal"}`, 202)
 	var project bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM project_chats WHERE chat=4)").Scan(&project); err != nil || project {

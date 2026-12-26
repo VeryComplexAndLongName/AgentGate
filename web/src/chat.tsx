@@ -453,7 +453,16 @@ export function Chat({
   }, [route]);
   const [project, setProject] = useState<DeepStatus>();
   const [projectError, setProjectError] = useState("");
-  const shared = id ? active?.projectAPI : !developer && project?.saved;
+  const [useProject, setUseProject] = useState(false);
+  const shared = id ? active?.projectAPI : !developer && useProject;
+  const projectAvailable =
+    !!project?.enabled &&
+    project.saved &&
+    !project.unavailable &&
+    !projectError;
+  useEffect(() => {
+    setUseProject(false);
+  }, [route, selected, userID]);
   useEffect(() => {
     if (!agents.includes("codex") || (developer && !shared)) return;
     let stopped = false;
@@ -521,6 +530,7 @@ export function Chat({
           title="New chat"
           onClick={() => {
             setHistory(false);
+            setUseProject(false);
             location.hash = "chat/new-" + (selected || 0);
           }}
         >
@@ -599,9 +609,11 @@ export function Chat({
           workspace={selected}
           workspaces={workspaces}
           shared={!!shared}
+          projectAvailable={projectAvailable}
+          chooseProject={setUseProject}
           models={
             shared
-              ? project?.enabled && project.saved && !project.unavailable
+              ? projectAvailable
                 ? [
                     {
                       model: "",
@@ -651,6 +663,8 @@ const deepModels: Model[] = [
 }));
 function Conversation({
   shared,
+  projectAvailable,
+  chooseProject,
   agents,
   panel,
   draftKey,
@@ -668,6 +682,8 @@ function Conversation({
 }: {
   draftKey: string;
   shared: boolean;
+  projectAvailable: boolean;
+  chooseProject: (value: boolean) => void;
   developer?: boolean;
   readOnly: boolean;
   agents: string[];
@@ -845,6 +861,12 @@ function Conversation({
     if (!draft.trim()) return;
     void act("messages", {
       provider: agent,
+      connection:
+        !id && !deep && !developer
+          ? shared
+            ? "project"
+            : "subscription"
+          : undefined,
       message: draft,
       workspace,
       model: selected.model,
@@ -867,12 +889,36 @@ function Conversation({
           }}
         >
           {(agents.includes("codex") || (id && agent === "codex")) && (
-            <option value="codex">Codex</option>
+            <option value="codex">
+              {id && !developer && !readOnly
+                ? shared
+                  ? "Codex / Project key"
+                  : "Codex / ChatGPT"
+                : "Codex"}
+            </option>
           )}
           {(agents.includes("deepseek") || (id && agent === "deepseek")) && (
             <option value="deepseek">DeepSeek</option>
           )}
         </select>
+        {!id && !developer && !readOnly && !deep && (
+          <select
+            aria-label="Codex connection"
+            disabled={busy}
+            value={shared ? "project" : "subscription"}
+            onChange={(e) => {
+              chooseProject(e.target.value === "project");
+              setModel("");
+              setEffort("");
+              setError("");
+            }}
+          >
+            <option value="subscription">ChatGPT subscription</option>
+            <option value="project" disabled={!projectAvailable}>
+              Project key (paid API)
+            </option>
+          </select>
+        )}
         {readOnly ? (
           <span>{thread?.project} / Read only</span>
         ) : (
