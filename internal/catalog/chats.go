@@ -269,7 +269,7 @@ func cut(s string, n int) string {
 }
 
 type turnInput struct {
-	editorConnection                 string
+	Connection                       string `json:"connection,omitempty"`
 	Workspace                        int64
 	Message, Model, Effort, Provider string
 }
@@ -338,26 +338,25 @@ func (s *chats) submit(login []byte, chatID string, in turnInput) (turnResult, *
 		in.Provider = expected
 	}
 
+	if in.Connection != "" && (id != 0 || (in.Provider != "" && in.Provider != "codex")) {
+		return turnResult{}, &turnError{400, "Choose a connection only for a new Codex chat."}
+	}
 	switch in.Provider {
 	case "", "codex":
 		in.Provider = "codex"
-		webDefault := id == 0 && owner.Owner && in.editorConnection == ""
-		if id == 0 {
-			switch in.editorConnection {
-			case "", "subscription":
-			case "project":
-				if !owner.Owner {
-					return turnResult{}, &turnError{403, "Only the owner can select the project connection."}
-				}
-				projectAPI = true
-			default:
-				return turnResult{}, &turnError{400, "Unknown Codex connection."}
+		switch in.Connection {
+		case "", "subscription":
+		case "project":
+			if !owner.Owner {
+				return turnResult{}, &turnError{403, "Only the owner can select the project connection."}
 			}
+			projectAPI = true
+		default:
+			return turnResult{}, &turnError{400, "Unknown Codex connection."}
 		}
-		if projectAPI || webDefault {
-			key, updated, err := s.accounts.providerKey(true)
-			projectAPI = projectAPI || updated > 0 || err != nil
-			if projectAPI && (err != nil || key == "" || !s.projectReady(owner.Developer)) {
+		if projectAPI {
+			key, _, err := s.accounts.providerKey(true)
+			if err != nil || key == "" || !s.projectReady(owner.Developer) {
 				return turnResult{}, &turnError{409, projectKeyError}
 			}
 		}

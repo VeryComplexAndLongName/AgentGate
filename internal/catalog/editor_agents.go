@@ -37,16 +37,7 @@ func (g *editorGateway) agentHandler(s *editorSession) func(editor.Prompt) edito
 			if p.Chat != 0 {
 				id = strconv.FormatInt(p.Chat, 10)
 			}
-			input := turnInput{Workspace: s.workspace, Message: p.Message, Provider: p.Provider}
-			if p.Connection != "" && (p.Provider != "codex" || p.Chat != 0) {
-				return editor.Reply{Error: "Choose a connection only for a new Codex chat."}
-			}
-			if p.Provider == "codex" && p.Chat == 0 {
-				input.editorConnection = p.Connection
-				if input.editorConnection == "" {
-					input.editorConnection = "subscription"
-				}
-			}
+			input := turnInput{Workspace: s.workspace, Message: p.Message, Provider: p.Provider, Connection: p.Connection}
 			if p.Provider == "deepseek" {
 				// Match the web chat defaults for DeepSeek.
 				input.Model, input.Effort = "deepseek-flash", "high"
