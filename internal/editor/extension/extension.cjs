@@ -90,7 +90,7 @@ exports.activate = (context) => {
  <select id="connection" aria-label="Codex connection" hidden disabled>
  <option value="subscription">ChatGPT subscription</option>
  <option value="project">Project key (paid API)</option>
- </select><button id="new">New chat</button></header>
+ </select><button id="new" title="Start a new chat to switch agents">New chat</button></header>
  <main aria-label="Conversation"></main><output role="status"></output>
  <textarea rows="4" placeholder="Ask about this project" aria-label="Message"></textarea>
  <footer><button id="send" disabled>Send</button><button id="stop" hidden>Stop</button></footer>

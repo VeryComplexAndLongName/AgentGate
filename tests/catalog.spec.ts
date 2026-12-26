@@ -587,6 +587,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     route.fulfill({ json: { saved: true, enabled: true } }),
   );
   await page.getByRole("link", { name: /^Chat in/ }).click();
+  const agent = page.getByLabel("Coding agent");
+  await expect(agent).toHaveValue("deepseek");
+  await agent.selectOption("codex");
   const connection = page.getByRole("combobox", { name: "Codex connection" });
   await expect(connection).toHaveValue("subscription");
   await expect(connection.locator('option[value="project"]')).toBeEnabled();
@@ -597,6 +600,8 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     "Draft",
   );
   await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await expect(agent).toHaveValue("deepseek");
+  await agent.selectOption("codex");
   await expect(connection).toHaveValue("subscription");
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue(
     "Draft",
@@ -635,6 +640,8 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await page.reload();
   await page.getByRole("button", { name: "Allow once" }).click();
   await expect(page.getByText("Tests passed")).toBeVisible();
+  await expect(agent).toHaveValue("codex");
+  await expect(agent).toBeDisabled();
   await expect(page.locator("article")).toHaveCount(2);
   expect(
     await page.evaluate(() => document.body.scrollWidth),
@@ -652,8 +659,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     }),
   );
   await page.getByRole("button", { name: "New chat" }).click();
-  const agent = page.getByLabel("Coding agent");
-  await agent.selectOption("deepseek");
+  await expect(agent).toHaveValue("deepseek");
   await expect(connection).toHaveCount(0);
   await expect(page.getByText("DeepSeek worker unavailable.")).toBeVisible();
   await page.route("**/api/v1/settings/deepseek", (route) =>

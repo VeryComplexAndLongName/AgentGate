@@ -13,6 +13,11 @@ let chat = 0,
   reply,
   active = false,
   owner = false;
+function selectDefaultAgent() {
+  if (provider.querySelector('option[value="deepseek"]'))
+    provider.value = "deepseek";
+  showConnection();
+}
 function showConnection() {
   connection.hidden = !owner || provider.value !== "codex";
 }
@@ -22,6 +27,9 @@ function busy(value) {
   send.disabled = value || !provider.value;
   reset.disabled = value;
   provider.disabled = value || !!chat;
+  provider.title = chat
+    ? "Use New chat to switch agents"
+    : "Choose a coding agent";
   connection.disabled = provider.disabled;
   stop.hidden = !value || !chat;
 }
@@ -45,7 +53,7 @@ window.addEventListener("message", ({ data }) => {
     connection.options[1].disabled = !data.projectAvailable;
     for (const id of data.providers)
       provider.add(new Option(id === "codex" ? "Codex" : "DeepSeek", id));
-    showConnection();
+    selectDefaultAgent();
     busy(false);
     return;
   }
@@ -96,6 +104,7 @@ stop.onclick = () => api.postMessage({ action: "stop", chat });
 reset.onclick = () => {
   chat = after = 0;
   connection.value = "subscription";
+  selectDefaultAgent();
   log.replaceChildren();
   status.textContent = "";
   busy(false);
