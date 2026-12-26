@@ -78,6 +78,8 @@ func (s *chats) valid(path string) bool {
 	return err == nil && info.IsDir()
 }
 func (s *chats) routes(m *http.ServeMux) {
+	m.HandleFunc("GET /api/v1/preferences/models", s.preferences)
+	m.HandleFunc("PUT /api/v1/preferences/models", s.preferences)
 	m.HandleFunc("GET /api/v1/codex", s.provider)
 	m.HandleFunc("POST /api/v1/codex/login", s.provider)
 	m.HandleFunc("POST /api/v1/codex/logout", s.provider)

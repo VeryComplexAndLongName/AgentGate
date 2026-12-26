@@ -33,6 +33,8 @@ type Model = {
   defaultReasoningEffort: string;
   supportedReasoningEfforts: { reasoningEffort: string }[];
 };
+type Choice = { model: string; effort: string };
+type Preferences = Partial<Record<"codex" | "deepseek", Choice>>;
 type Provider = {
   account?: { type: string; planType: string };
   models?: Model[];
@@ -422,6 +424,10 @@ export function Chat({
   workspaces: Workspace[];
 }) {
   const [history, setHistory] = useState(false);
+  const [preferences, setPreferences] = useState<Preferences>({});
+  const [preferenceError, setPreferenceError] = useState("");
+  const writes = useRef(Promise.resolve());
+  const revision = useRef(0);
   const [newChat, setNewChat] = useState(0);
   const [threads, setThreads] = useState<Thread[]>([]),
     [provider, setProvider] = useState<Provider>(),
@@ -429,6 +435,42 @@ export function Chat({
   const [observed, setObserved] = useState<{ id: number; status: string }>();
   const id = Number(route) || 0;
   const active = threads.find((t) => t.id === id);
+  useEffect(() => {
+    if (id) return;
+    let disposed = false;
+    async function refresh() {
+      const current = revision.current;
+      await writes.current;
+      try {
+        const saved = await request<Preferences>("preferences/models");
+        if (!disposed && current === revision.current) {
+          setPreferences(saved);
+          setPreferenceError("");
+        }
+      } catch {
+        if (!disposed && current === revision.current)
+          setPreferenceError("Could not load model preferences.");
+      }
+    }
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [id, newChat, userID]);
+  function saveChoice(agent: "codex" | "deepseek", choice: Choice) {
+    revision.current++;
+    setPreferences((current) => ({ ...current, [agent]: choice }));
+    writes.current = writes.current.then(async () => {
+      try {
+        await send("preferences/models", { provider: agent, ...choice }, "PUT");
+        setPreferenceError("");
+      } catch {
+        setPreferenceError("Could not save model preferences.");
+      }
+    });
+  }
   const selected =
     active?.workspace || Number(route.split("-")[1]) || workspaces[0]?.id;
   useEffect(() => {
@@ -610,6 +652,9 @@ export function Chat({
           onStatus={setObserved}
           workspace={selected}
           workspaces={workspaces}
+          preferences={preferences}
+          saveChoice={saveChoice}
+          preferenceError={preferenceError}
           shared={!!shared}
           projectAvailable={projectAvailable}
           chooseProject={setUseProject}
@@ -664,6 +709,9 @@ const deepModels: Model[] = [
   ),
 }));
 function Conversation({
+  preferences,
+  saveChoice,
+  preferenceError,
   shared,
   projectAvailable,
   chooseProject,
@@ -683,6 +731,9 @@ function Conversation({
   connectionError: codexError,
 }: {
   draftKey: string;
+  preferences: Preferences;
+  saveChoice: (agent: "codex" | "deepseek", choice: Choice) => void;
+  preferenceError: string;
   shared: boolean;
   projectAvailable: boolean;
   chooseProject: (value: boolean) => void;
@@ -753,16 +804,23 @@ function Conversation({
       ? deepModels
       : undefined
     : codexModels;
-  const [model, setModel] = useState(thread?.model || ""),
-    [effort, setEffort] = useState(thread?.effort || "");
+  const [override, setOverride] = useState<Choice>();
+  const choice = override || thread || preferences[agent];
   const selected =
-    models?.find((m) => m.model === model) ||
+    models?.find((m) => m.model === choice?.model) ||
     models?.find((m) => m.isDefault) ||
     models?.[0];
   const levels = selected?.supportedReasoningEfforts || [];
-  const level = levels.some((e) => e.reasoningEffort === effort)
-    ? effort
-    : selected?.defaultReasoningEffort || levels[0]?.reasoningEffort || "";
+  const level =
+    selected?.model === choice?.model &&
+    levels.some((e) => e.reasoningEffort === choice?.effort)
+      ? choice?.effort || ""
+      : selected?.defaultReasoningEffort || levels[0]?.reasoningEffort || "";
+  function choose(model: string, effort: string) {
+    const next = { model, effort };
+    if (thread) setOverride(next);
+    saveChoice(agent, next);
+  }
   const [entries, setEntries] = useState<Entry[]>([]),
     [pending, setPending] = useState<Prompt | null>(null),
     [status, setStatus] = useState(thread?.status || "");
@@ -889,8 +947,7 @@ function Conversation({
           disabled={!!id || busy}
           onChange={(e) => {
             setAgent(e.target.value === "deepseek" ? "deepseek" : "codex");
-            setModel("");
-            setEffort("");
+
             setError("");
           }}
         >
@@ -914,8 +971,7 @@ function Conversation({
             value={shared ? "project" : "subscription"}
             onChange={(e) => {
               chooseProject(e.target.value === "project");
-              setModel("");
-              setEffort("");
+
               setError("");
             }}
           >
@@ -1042,6 +1098,7 @@ function Conversation({
       ) : (
         <>
           {connectionError && <p role="alert">{connectionError}</p>}
+          {preferenceError && <p role="alert">{preferenceError}</p>}
           <form className="compose" onSubmit={submit}>
             <textarea
               rows={3}
@@ -1080,8 +1137,15 @@ function Conversation({
                     label: m.displayName || m.model,
                   }))}
                   choose={(id) => {
-                    setModel(id);
-                    setEffort("");
+                    const next = models!.find((item) => item.model === id)!;
+                    const levels = next.supportedReasoningEfforts || [];
+                    choose(
+                      id,
+                      levels.length
+                        ? next.defaultReasoningEffort ||
+                            levels[0].reasoningEffort
+                        : "",
+                    );
                   }}
                 />
               )}
@@ -1093,7 +1157,7 @@ function Conversation({
                     label: l.reasoningEffort,
                     value: l.reasoningEffort,
                   }))}
-                  choose={setEffort}
+                  choose={(effort) => choose(selected!.model, effort)}
                 />
               )}
               {deep && !selected && !running && developer && (

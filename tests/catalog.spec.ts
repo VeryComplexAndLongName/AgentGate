@@ -504,6 +504,18 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
           },
         }),
   );
+  const preferences: Record<string, { model: string; effort: string }> = {
+    deepseek: { model: "deepseek-v4-pro", effort: "low" },
+    codex: { model: "test", effort: "high" },
+  };
+  await page.route("**/api/v1/preferences/models", (route) => {
+    if (route.request().method() === "PUT") {
+      const { provider, model, effort } = route.request().postDataJSON();
+      preferences[provider] = { model, effort };
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: preferences });
+  });
   let deepStarted = false;
   let started = false,
     approved = false;
@@ -624,6 +636,9 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
     timeout: 10000,
   });
   await expect(input).toHaveValue("Run\ntests");
+  await expect(
+    page.getByRole("button", { name: "Reasoning effort - high" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: /^Model -/ }).click();
   await expect(page.getByRole("dialog", { name: "Model" })).toBeInViewport({
     ratio: 1,
@@ -634,6 +649,7 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   await expect(
     page.getByRole("button", { name: "Send message" }),
   ).toBeEnabled();
+  await expect.poll(() => preferences.codex.effort).toBe("high");
   await input.press("Enter");
   await expect(page.getByText("Waiting for you")).toBeVisible();
   await expect(connection).toHaveCount(0);
@@ -669,10 +685,24 @@ test("save, reopen and forget a directory on desktop and mobile", async ({
   );
   await agent.selectOption("codex");
   await agent.selectOption("deepseek");
+  await expect(
+    page.getByRole("button", { name: "Model - DeepSeek V4 Pro" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Reasoning effort - low" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: /^Model - DeepSeek/ }).click();
   await page
     .getByRole("button", { name: "DeepSeek V4 Pro", exact: true })
     .click();
+  await expect.poll(() => preferences.deepseek.effort).toBe("high");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Model - DeepSeek V4 Pro" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Reasoning effort - high" }),
+  ).toBeVisible();
   await input.fill("Check build");
   await input.press("Enter");
   await expect(page.getByText("Build checked")).toBeVisible();

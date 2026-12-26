@@ -48,6 +48,15 @@ func TestDeveloperScope(t *testing.T) {
 	if strings.Contains(admin.do("GET", "workspaces", "", 200), "mine") {
 		t.Fatal("private workspace exposed")
 	}
+	admin.do("PUT", "preferences/models", `{"provider":"deepseek","model":"deepseek-v4-pro","effort":"low"}`, 204)
+	if dev.do("GET", "preferences/models", "", 200) != "{}\n" {
+		t.Fatal("owner preferences exposed")
+	}
+	dev.do("PUT", "preferences/models", `{"provider":"deepseek","model":"deepseek-flash","effort":"max"}`, 204)
+	dev.do("PUT", "preferences/models", `{"provider":"deepseek","model":"deepseek-v4-pro","effort":"invalid"}`, 400)
+	if !strings.Contains(admin.do("GET", "preferences/models", "", 200), "deepseek-v4-pro") {
+		t.Fatal("owner choices overwritten")
+	}
 	const turn = `{"workspace":2,"message":"private","provider":"deepseek","model":"deepseek-flash","effort":"low"}`
 	admin.do("PUT", "settings/deepseek", `{"token":"owner-key"}`, 204)
 	dev.do("PUT", "settings/deepseek", `{"token":"test-personal-key"}`, 403)

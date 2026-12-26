@@ -480,6 +480,9 @@ func (u account) scope() int64 {
 
 func developerRoute(r *http.Request) bool {
 	path := r.URL.Path
+	if path == "/api/v1/preferences/models" && (r.Method == "GET" || r.Method == "PUT") {
+		return true
+	}
 	if (r.Method == "GET" && path == "/api/v1/codex") || (r.Method == "POST" && (path == "/api/v1/codex/login" || path == "/api/v1/codex/logout")) {
 		return true
 	}
