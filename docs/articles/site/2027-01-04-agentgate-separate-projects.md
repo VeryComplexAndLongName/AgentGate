@@ -1,12 +1,12 @@
 ---
 product: agentgate
 title: One server, two developers, separate projects
-summary: Set up a Developer account with a personal DeepSeek key and compare its task history with the owner's view.
+summary: Set up a Developer account with access to shared DeepSeek and compare its task history with the owner's view.
 cover: cover.png
 cover_alt: Alex sees Mira's queued catalog task and the running shop task
 ---
 
-Alex maintains the shop service. Mira is writing tests for the catalog. They want to use the same [AgentGate](/agentgate/) server without sharing a project checkout or a DeepSeek key.
+Alex maintains the shop service. Mira is writing tests for the catalog. They want to use the same [AgentGate](/agentgate/) server with separate checkouts and one shared DeepSeek connection.
 
 Before creating an account, agree on who can read the work. **The owner can read every conversation.** A Developer has a separate project list and history, but the owner can still inspect the prompts and replies.
 
@@ -16,7 +16,7 @@ Alex checks that the isolated Linux coding runtime is installed and working. Dev
 
 In **Users**, Alex creates an account for Mira and selects **Developer**. The default **Viewer** role gives access to the owner's workspace catalog and agent availability. Mira needs a role that lets her register a project and start a coding turn.
 
-Mira signs in with her own account. In **Workspaces / Add workspace** she enters the folder name for her prepared checkout, catalog. Under **Settings / Credentials** she saves her personal DeepSeek key. Alex keeps the shop checkout and the owner's Codex and Git connections.
+Mira signs in with her own account. In **Workspaces / Add workspace** she enters the folder name for her prepared checkout, catalog. Alex has already configured DeepSeek under **Settings / Credentials**. Mira can use that connection without seeing the key. If she wants to use Codex, she signs in with her own ChatGPT account under **Agents**.
 
 ## Compare the same task from both accounts
 
