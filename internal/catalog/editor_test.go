@@ -96,9 +96,13 @@ func TestOwnerEditorConnection(t *testing.T) {
 	if reply := handle(editor.Prompt{Action: "preference", Provider: "codex", Model: "test", Effort: "invalid"}); reply.Saved {
 		t.Fatal(reply)
 	}
+	if !strings.Contains(admin.do("GET", "preferences/models", "", 200), "deepseek-v4-pro") {
+		t.Fatal("missing editor preference")
+	}
+	admin.do("PUT", "preferences/models", `{"provider":"deepseek","model":"deepseek-v4-pro","effort":"max"}`, 204)
 	reopened := g.agentHandler(&editorSession{ctx: ctx, cancel: cancel, editorGrant: editorGrant{user: u, login: login, agents: true, workspace: 1, project: g.project(u, 1)}})
 	prefs := reopened(editor.Prompt{Action: "providers"}).Preferences
-	if prefs["codex"].Model != "test" || prefs["codex"].Effort != "high" || prefs["deepseek"].Model != "deepseek-v4-pro" || prefs["deepseek"].Effort != "low" || len(jobs.editorPreferences(u.ID+1)) != 0 {
+	if prefs["codex"].Model != "test" || prefs["codex"].Effort != "high" || prefs["deepseek"].Model != "deepseek-v4-pro" || prefs["deepseek"].Effort != "max" || len(jobs.modelPreferences(u.ID+1)) != 0 {
 		t.Fatal(prefs)
 	}
 	p := editor.Prompt{Action: "send", Provider: "codex", Message: "hello", Model: "test", Effort: "high"}
