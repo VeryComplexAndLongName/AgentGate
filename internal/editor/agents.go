@@ -10,26 +10,29 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
 )
 
 // Only the private worker connection carries chat requests. It has no
 // credentials or client-controlled account, workspace or destination.
 type Prompt struct {
-	Action, Provider, Message, Connection string
-	Chat, After                           int64
+	Action, Provider, Message, Connection, Model, Effort string
+	Chat, After                                          int64
 }
 type Reply struct {
-	Providers        []string `json:"providers,omitempty"`
-	Owner            bool     `json:"owner,omitempty"`
-	ProjectAvailable bool     `json:"projectAvailable,omitempty"`
-	Error            string   `json:"error,omitempty"`
-	Chat             int64    `json:"chat,omitempty"`
-	Status           string   `json:"status,omitempty"`
-	Text             string   `json:"text,omitempty"`
-	After            int64    `json:"after,omitempty"`
-	Pending          bool     `json:"pending,omitempty"`
-	Replace          bool     `json:"replace,omitempty"`
-	More             bool     `json:"more,omitempty"`
+	Models           []codex.Model `json:"models,omitempty"`
+	Providers        []string      `json:"providers,omitempty"`
+	Owner            bool          `json:"owner,omitempty"`
+	ProjectAvailable bool          `json:"projectAvailable,omitempty"`
+	Error            string        `json:"error,omitempty"`
+	Chat             int64         `json:"chat,omitempty"`
+	Status           string        `json:"status,omitempty"`
+	Text             string        `json:"text,omitempty"`
+	After            int64         `json:"after,omitempty"`
+	Pending          bool          `json:"pending,omitempty"`
+	Replace          bool          `json:"replace,omitempty"`
+	More             bool          `json:"more,omitempty"`
 }
 
 func agentSocket(ctx context.Context, cancel context.CancelFunc, control io.Reader, ready io.Writer) (string, func(), error) {

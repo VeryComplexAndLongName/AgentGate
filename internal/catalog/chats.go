@@ -109,6 +109,13 @@ func (s *chats) folders(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, codex.Object{"root": s.cfg.Root, "folders": paths})
 }
+func (s *chats) connectCodex(user account) (*codex.Client, error) {
+	if user.Developer {
+		return s.personalClient(user.ID)
+	}
+	return codex.Connect(s.cfg.Socket)
+}
+
 func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 	s.accountMu.Lock()
 	defer s.accountMu.Unlock()
@@ -147,13 +154,7 @@ func (s *chats) provider(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Wait for the current coding task to finish.")
 		return
 	}
-	var client *codex.Client
-	var err error
-	if user.Developer {
-		client, err = s.personalClient(user.ID)
-	} else {
-		client, err = codex.Connect(s.cfg.Socket)
-	}
+	client, err := s.connectCodex(user)
 	if err != nil {
 		fail(w, 503, err.Error())
 		return

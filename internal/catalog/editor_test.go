@@ -67,7 +67,25 @@ func TestOwnerEditorConnection(t *testing.T) {
 	if info := handle(editor.Prompt{Action: "providers"}); !info.Owner || !info.ProjectAvailable || len(info.Providers) != 2 {
 		t.Fatal(info)
 	}
-	p := editor.Prompt{Action: "send", Provider: "codex", Message: "hello"}
+	socket := filepath.Join(t.TempDir(), "s")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Skipf("Unix socket unavailable: %v", err)
+	}
+	defer ln.Close()
+	jobs.cfg.Socket = socket
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			defer conn.Close()
+			fakeWorker(conn)
+		}
+	}()
+	models := handle(editor.Prompt{Action: "models"})
+	if models.Error != "" || len(models.Models) != 1 || models.Models[0].Model != "test" || len(models.Models[0].Levels) != 1 || models.Models[0].Levels[0].Effort != "high" {
+		t.Fatal(models)
+	}
+	p := editor.Prompt{Action: "send", Provider: "codex", Message: "hello", Model: "test", Effort: "high"}
 	for _, choice := range []string{"", "subscription", "project"} {
 		p.Connection = choice
 		p.Chat = 0
@@ -92,9 +110,13 @@ func TestOwnerEditorConnection(t *testing.T) {
 			t.Fatal(reply)
 		}
 		jobs.mu.Lock()
-		route := jobs.queue[0].projectAPI
+		turn := jobs.queue[0]
+		route := turn.projectAPI
 		jobs.interrupt(p.Chat)
 		jobs.mu.Unlock()
+		if turn.model != p.Model || turn.effort != p.Effort {
+			t.Fatal("lost model or effort")
+		}
 		if route != project {
 			t.Fatal("route changed on continuation")
 		}
@@ -204,7 +226,7 @@ func TestEditorAccess(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("missing agent handler")
 	}
-	if info := handle(editor.Prompt{Action: "providers"}); info.Owner || info.ProjectAvailable || len(info.Providers) != 2 {
+	if info := handle(editor.Prompt{Action: "providers"}); info.Owner || info.ProjectAvailable || len(info.Providers) != 2 || len(info.Models) != 2 || !info.Models[0].Default {
 		t.Fatal(info)
 	}
 	if reply := handle(editor.Prompt{Action: "send", Provider: "codex", Connection: "project", Message: "hello"}); reply.Error == "" || reply.Chat != 0 {
@@ -221,6 +243,19 @@ func TestEditorAccess(t *testing.T) {
 	}
 	if chats := dev.do("GET", "chats", "", 200); !strings.Contains(chats, `"model":"deepseek-flash"`) || !strings.Contains(chats, `"effort":"high"`) {
 		t.Fatal(chats)
+	}
+	prompt.Model, prompt.Effort = "deepseek-v4-pro", "low"
+	reply := handle(prompt)
+	if reply.Error != "" || reply.Chat != prompt.Chat {
+		t.Fatal(reply)
+	}
+	dev.do("POST", fmt.Sprintf("chats/%d/interrupt", reply.Chat), "{}", 204)
+	if chats := dev.do("GET", "chats", "", 200); !strings.Contains(chats, `"model":"deepseek-v4-pro"`) || !strings.Contains(chats, `"effort":"low"`) {
+		t.Fatal(chats)
+	}
+	prompt.Effort = "invalid"
+	if reply := handle(prompt); reply.Error == "" {
+		t.Fatal("invalid effort accepted")
 	}
 	cookie := redirect.Result().Cookies()[0]
 	if !cookie.HttpOnly || cookie.Path == "/" || strings.Contains(redirect.Header().Get("Location"), result.Ticket) {

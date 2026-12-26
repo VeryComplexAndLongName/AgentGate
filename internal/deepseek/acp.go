@@ -11,12 +11,30 @@ import (
 	"time"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/agent"
+	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
 )
 
 type object = map[string]any
 
+func Models() []codex.Model {
+	levels := []codex.Level{{Effort: "off"}, {Effort: "low"}, {Effort: "high"}, {Effort: "max"}}
+	return []codex.Model{
+		{Model: "deepseek-flash", Name: "DeepSeek V4.1 Flash", Default: true, Effort: "high", Levels: levels},
+		{Model: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Effort: "high", Levels: levels},
+	}
+}
+
 func Valid(model, effort string) bool {
-	return (model == "deepseek-v4-pro" || model == "deepseek-flash") && (effort == "low" || effort == "off" || effort == "high" || effort == "max")
+	for _, m := range Models() {
+		if m.Model == model {
+			for _, level := range m.Levels {
+				if level.Effort == effort {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 type callInfo struct {
