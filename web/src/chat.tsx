@@ -422,6 +422,7 @@ export function Chat({
   workspaces: Workspace[];
 }) {
   const [history, setHistory] = useState(false);
+  const [newChat, setNewChat] = useState(0);
   const [threads, setThreads] = useState<Thread[]>([]),
     [provider, setProvider] = useState<Provider>(),
     [error, setError] = useState("");
@@ -531,6 +532,7 @@ export function Chat({
           onClick={() => {
             setHistory(false);
             setUseProject(false);
+            setNewChat((n) => n + 1);
             location.hash = "chat/new-" + (selected || 0);
           }}
         >
@@ -593,7 +595,7 @@ export function Chat({
         <p>Looking up conversation...</p>
       ) : (
         <Conversation
-          key={route + "/" + selected}
+          key={route + "/" + selected + "/" + newChat}
           draftKey={
             "agentgate:draft:" +
             userID +
@@ -699,8 +701,11 @@ function Conversation({
   retryConnection: () => void;
 }) {
   const [agent, setAgent] = useState(
-    thread?.provider ||
-      (developer || !agents.includes("codex") ? "deepseek" : "codex"),
+    thread
+      ? thread.provider || "codex"
+      : agents.includes("deepseek")
+        ? "deepseek"
+        : "codex",
   );
   const deep = agent === "deepseek",
     agentName = deep ? "DeepSeek" : "Codex";
@@ -879,6 +884,7 @@ function Conversation({
         <select
           className="agent-choice"
           aria-label="Coding agent"
+          title={id ? "Use New chat to switch agents" : "Choose a coding agent"}
           value={agent}
           disabled={!!id || busy}
           onChange={(e) => {
@@ -1151,7 +1157,9 @@ function Conversation({
               !deep &&
               !shared
                 ? "Connect to choose a model and send your draft."
-                : "Enter to send / Shift+Enter for a new line"}
+                : id && !running && agents.length > 1
+                  ? "Use New chat to switch agents."
+                  : "Enter to send / Shift+Enter for a new line"}
             </small>
           </form>
         </>
