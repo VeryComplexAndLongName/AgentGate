@@ -44,9 +44,9 @@ Leave that terminal open. Visit `http://127.0.0.1:8787` in your browser and
 sign in as the owner. Register a trusted checkout under the configured project
 root.
 
-![The Workspaces screen with Add workspace above the list of registered folders](workspaces.png)
+![Workspace with Add workspace, the summary counts and an empty Workspaces panel](workspaces.png)
 
-Open **Chat** beside the workspace, select your agent and try this prompt.
+In **Workspaces**, select **Use in chat** beside the checkout. Choose your agent and try this prompt.
 
 > Run the project's test suite. Leave the source files untouched. Report the
 > command, the exit code and the first failing test, if any.
@@ -62,8 +62,8 @@ Use an SSH client with local port forwarding and a separate key for the phone.
 Forward local `127.0.0.1:8787` to `127.0.0.1:8787` on the same server. Keep
 the tunnel open and visit the same address in the phone's browser.
 
-Sign in with the same AgentGate owner account. Open **Chat** and select the
-conversation you started on the laptop. If the agent needs approval, inspect
+Sign in with the same AgentGate owner account. Open **Workspace**, select **Conversations** in the
+chat panel and choose the conversation you started on the laptop. If the agent needs approval, inspect
 the requested action and choose **Allow once** or **Decline**. If the run
 finished, compare the reported exit code with the command output.
 

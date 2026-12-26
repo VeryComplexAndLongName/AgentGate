@@ -38,7 +38,7 @@ Now the expected value preserves the internal space. Save the file, refresh the 
 
 ## Check the tools and hand off the work
 
-Select **Diagnostics** in the Workbench card. This runs the separate Workbench workspace diagnosis. Read its findings for problems that could prevent a run. Both checks read the project without editing it. If the branch or head changed, refresh and verify the revision before continuing.
+Select **Diagnostics** under **Project checks**. This runs the separate Workbench workspace diagnosis. Read its findings for problems that could prevent a run. Both checks read the project without editing it. If the branch or head changed, refresh and verify the revision before continuing.
 
 Review the proposal, design, delta and tasks together. Once approved, use **Open in chat** and name the change explicitly.
 
