@@ -66,26 +66,32 @@ The first account created with the private, single-use setup code becomes the so
 In **Users**, choose **Viewer** (default) or **Developer**. The owner can change roles, reset passwords and disable or restore access. These changes revoke existing sessions. Stop a user's active and queued turns before disabling the account or changing its role. Disable accounts with retained workspaces or tasks to preserve their history.
 
 - **Viewer** can see the owner's workspace catalog and agent availability.
-- **Developer** opens **Workspaces / Add workspace**, enters a folder name and uses the DeepSeek connection configured by the owner. Select **Chat** to start DeepSeek. Each account sees only its own projects, conversations and tasks. A second device signed in to the same account sees the same history.
-- **Owner** can read every conversation and stop any coding turn. Only the initiating user can continue a conversation or approve its requests. Codex, repository cloning and saved Git credentials belong to the owner.
+- **Developer** opens **Workspaces / Add workspace**, enters a folder name and uses the DeepSeek connection configured by the owner. For Codex, sign in with your own ChatGPT account under **Agents**. Open **Chat** and choose either available agent. Each account sees only its own projects, conversations and tasks. A second device signed in to the same account sees the same history.
+- **Owner** can read every conversation and stop any coding turn. Only the initiating user can continue a conversation or approve its requests. Only the owner can clone repositories through AgentGate, manage Git credentials or choose the paid OpenAI project connection.
 
 Developers need the [isolated Linux runtime](linux.md#deepseek-coding-worker). [Access requirements](../openspec/specs/operator-access/spec.md)
 
 ## Workspaces and coding agents
 
-- **Add workspace** registers an existing absolute directory with a preferred agent. A directory can be registered once. For coding, use a Codex workspace inside the configured project root. Both chat providers can use that checkout.
+- **Add workspace** registers an existing absolute directory with a preferred agent. A directory can be registered once. Register the checkout inside the configured project root. Both coding agents can use it.
 - **Clone repository** creates a fresh directory under the root and registers it for Codex. Use a clean URL or a provider and repository path. See [private repositories, one-time tokens and clone limits](git.md#direct-connections).
 - **Forget** removes the registration and its AgentGate chats. Project files and separate CLI history remain. Back up any conversation you need before removing the registration.
 
 | Agent | Setup | What the status means |
 | --- | --- | --- |
 | Codex | In **Agents**, choose **Sign in with ChatGPT**. Complete the device flow on the official page. You can also sign in from the composer and keep your draft. | Available models and effort levels depend on your account. New Codex chats use ChatGPT by default. The owner can select a configured project key before the first message. Disconnect ChatGPT in **Agents** to sign out on the server. |
-| DeepSeek | Install the [ACP worker](linux.md#deepseek-coding-worker) and add a key under **Settings / Credentials**. New chats use your last selected agent across web chat and VS Code. DeepSeek is the initial default when available. Choose Codex before the first message to switch. | A saved key indicates local configuration. The provider can still reject it when you send a message. Replace it in Settings if needed. Usage is billed separately. |
+| DeepSeek | Install the [ACP worker](linux.md#deepseek-coding-worker) and save the shared key under **Settings / Credentials** as owner. | A saved key indicates local configuration. The provider can still reject it when you send a message. Replace it in Settings if needed. Usage is billed separately. |
 | Claude Code | Check **Agents** for CLI discovery or select it as a workspace preference. | The current release supports discovery and registration only. |
 
 For a missing or unreadable DeepSeek key, check the worker and the server encryption key. Only the owner can manage the shared DeepSeek key. Copying it requires password confirmation. See [credential handling](../SECURITY.md). Keep credentials out of prompts and project files.
 
 ## Chat, approvals and recovery
+
+**New chats.** On your first visit, AgentGate selects DeepSeek when available. After that, choosing an agent in either the web composer or the [VS Code panel](linux.md#optional-vs-code-editor) sets the default for your next new chat on this server. Each account remembers a separate model and reasoning effort for each agent across projects. If a choice becomes unavailable, the composer uses a supported default.
+
+**Example.** Choose DeepSeek V4 Pro with high effort in the browser. In VS Code, start a new chat and select Codex. Your next new web chat opens with Codex. Switch back to DeepSeek to restore V4 Pro and high effort. A saved conversation keeps its original agent and connection. Changing the model or effort for a new message also updates your preference.
+
+**Billing.** Every new Codex chat starts with **ChatGPT subscription**. Only the owner can select **Project key (paid API)** before the first message. This connection uses its default model. A new chat resets the connection even when Codex remains selected.
 
 1. Open **Chat** beside a workspace or choose **New chat**. Select the workspace, coding agent, available model and reasoning effort. An existing conversation stays with its original workspace and provider. Start a new conversation to switch.
 2. Press Enter to send or Shift+Enter for a new line. The server runs one turn at a time. Follow response previews, commands, results, plans, file changes and diffs as the agent reports them. Open an activity row to inspect its details. Codex uses App Server and DeepSeek uses ACP.
@@ -142,7 +148,7 @@ For example, ask "Inspect the open pull requests on origin and summarize the lat
 The workbench uses the reviewed layout with live data. The prototype's scenarios and sample projects are replaced by actual server readings and registered workspaces.
 
 - **Servers** shows the current connection and local SSH profiles. Add a profile with **Add server** or edit it in **Settings**. The wizard prepares commands for an SSH client. The administrator checks the target, transfers the package and applies the installation or upgrade. Profiles contain no passwords or keys. Each browser session connects to one server over a private tunnel. **All tasks** covers the current server and the signed-in account's scope.
-- **Workspace** opens chat. Use **Workspaces** for registration, clone and Git, or **Tasks** for history and cancellation. The conversation button opens the saved chats. Drag the message field to resize it. The server keeps running after the browser closes.
+- **Workspace** opens chat. Select a count or label in the summary to open workspaces, running tasks or agents. While visible, the task count refreshes every four seconds and the catalog every 30 seconds. Use **Workspaces** for registration, clone and Git, or **Tasks** for history and cancellation. The conversation button opens the saved chats. Drag the message field to resize it. The server keeps running after the browser closes.
 - **Resources** reports Linux memory, one-minute load per logical CPU, free disk space, the workspace root and installed tools. It refreshes every minute while visible. Select a workload profile to compare current readings with estimates. The two-run profile estimates capacity. The coding queue remains serial. Use **Check** to refresh immediately.
 - **OpenSpec** appears in Workspaces for the owner when the required Linux runtime is detected. It checks the project structure, lists active changes and offers initialization, validation and diagnostics. **Prepare run** opens the stage selector and shows the latest report. See [the workflow](#develop-from-an-openspec-change) for approvals, file scope and archiving.
 - **Settings** contains server connection details, workspace storage, agent and Git credentials and appearance. The administrator performs storage migration and agent installation outside the browser. **Test token** checks a DeepSeek key against the provider without starting inference. A rejected saved key disables chat until replacement or a successful check. The rejection cache resets on restart.
