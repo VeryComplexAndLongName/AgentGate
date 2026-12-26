@@ -100,8 +100,17 @@ func TestOwnerEditorConnection(t *testing.T) {
 		t.Fatal("missing editor preference")
 	}
 	admin.do("PUT", "preferences/models", `{"provider":"deepseek","model":"deepseek-v4-pro","effort":"max"}`, 204)
+	if !handle(editor.Prompt{Action: "agent", Provider: "codex"}).Saved || !strings.Contains(admin.do("GET", "preferences/models", "", 200), `"agent":"codex"`) {
+		t.Fatal("missing editor agent")
+	}
+	admin.do("PUT", "preferences/agent", `{"agent":"deepseek"}`, 204)
+	admin.do("PUT", "preferences/agent", `{"agent":"invalid"}`, 400)
 	reopened := g.agentHandler(&editorSession{ctx: ctx, cancel: cancel, editorGrant: editorGrant{user: u, login: login, agents: true, workspace: 1, project: g.project(u, 1)}})
-	prefs := reopened(editor.Prompt{Action: "providers"}).Preferences
+	info := reopened(editor.Prompt{Action: "providers"})
+	if info.Agent != "deepseek" {
+		t.Fatal(info)
+	}
+	prefs := info.Preferences
 	if prefs["codex"].Model != "test" || prefs["codex"].Effort != "high" || prefs["deepseek"].Model != "deepseek-v4-pro" || prefs["deepseek"].Effort != "max" || len(jobs.modelPreferences(u.ID+1)) != 0 {
 		t.Fatal(prefs)
 	}

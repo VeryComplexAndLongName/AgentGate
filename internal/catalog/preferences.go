@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/VeryComplexAndLongName/AgentGate/internal/codex"
@@ -22,7 +24,19 @@ func (s *chats) preferences(w http.ResponseWriter, r *http.Request) {
 			dbError(w)
 			return
 		}
-		respond(w, 200, prefs)
+		agent, err := s.preferredAgent(user.ID)
+		if err != nil {
+			dbError(w)
+			return
+		}
+		choices := map[string]any{}
+		for provider, choice := range prefs {
+			choices[provider] = choice
+		}
+		if agent != "" {
+			choices["agent"] = agent
+		}
+		respond(w, 200, choices)
 		return
 	}
 	var in struct {
@@ -98,4 +112,37 @@ func supportsPreference(models []codex.Model, model, effort string) bool {
 		}
 	}
 	return false
+}
+
+func (s *chats) preferredAgent(uid int64) (string, error) {
+	var agent string
+	err := s.db.QueryRow("SELECT agent FROM chat_agent_preferences WHERE uid=?", uid).Scan(&agent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return agent, err
+}
+
+func (s *chats) saveAgent(uid int64, agent string) error {
+	_, err := s.db.Exec(`INSERT INTO chat_agent_preferences(uid,agent) VALUES(?,?)
+	ON CONFLICT(uid) DO UPDATE SET agent=excluded.agent`, uid, agent)
+	return err
+}
+
+func (s *chats) agentPreference(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Agent string `json:"agent"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Agent != "codex" && in.Agent != "deepseek" {
+		fail(w, 400, "Unknown coding agent.")
+		return
+	}
+	if s.saveAgent(actor(r).ID, in.Agent) != nil {
+		dbError(w)
+		return
+	}
+	w.WriteHeader(204)
 }

@@ -18,11 +18,10 @@ let chat = 0,
   deepModels = [],
   models = [],
   preferences = {},
-  saving = false;
-function selectDefaultAgent() {
-  if (provider.querySelector('option[value="deepseek"]'))
-    provider.value = "deepseek";
-  chooseAgent();
+  saving = "";
+function loadAgents() {
+  busy(true);
+  api.postMessage({ action: "providers" });
 }
 function updateEfforts() {
   const selected = models.find((item) => item.model === model.value);
@@ -59,7 +58,7 @@ function showModels(items) {
 function savePreference() {
   const choice = { model: model.value, effort: effort.value };
   preferences[provider.value] = choice;
-  saving = true;
+  saving = "model";
   busy(true);
   api.postMessage({
     action: "preference",
@@ -85,7 +84,12 @@ function chooseAgent() {
   }
   busy(false);
 }
-provider.onchange = connection.onchange = retry.onclick = chooseAgent;
+provider.onchange = () => {
+  saving = "agent";
+  busy(true);
+  api.postMessage({ action: "agent", provider: provider.value });
+};
+connection.onchange = retry.onclick = chooseAgent;
 model.onchange = () => {
   updateEfforts();
   savePreference();
@@ -124,17 +128,20 @@ window.addEventListener("message", ({ data }) => {
     preferences = data.preferences || {};
     deepModels = data.models || [];
     connection.options[1].disabled = !data.projectAvailable;
+    provider.replaceChildren();
     for (const id of data.providers)
       provider.add(new Option(id === "codex" ? "Codex" : "DeepSeek", id));
-    selectDefaultAgent();
+    if (data.providers.includes(data.agent)) provider.value = data.agent;
+    else if (data.providers.includes("deepseek")) provider.value = "deepseek";
+    chooseAgent();
     return;
   }
   if (saving) {
-    saving = false;
-    status.textContent = data.saved
-      ? ""
-      : "Could not save your selection. Reopen the panel to retry.";
-    busy(false);
+    const changedAgent = saving === "agent";
+    saving = "";
+    if (changedAgent) chooseAgent();
+    else busy(false);
+    if (!data.saved) status.textContent = "Could not save your selection.";
     return;
   }
   if (data.models) {
@@ -197,6 +204,6 @@ reset.onclick = () => {
   chat = after = 0;
   connection.value = "subscription";
   log.replaceChildren();
-  selectDefaultAgent();
+  loadAgents();
 };
-api.postMessage({ action: "providers" });
+loadAgents();

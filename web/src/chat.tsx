@@ -34,7 +34,8 @@ type Model = {
   supportedReasoningEfforts: { reasoningEffort: string }[];
 };
 type Choice = { model: string; effort: string };
-type Preferences = Partial<Record<"codex" | "deepseek", Choice>>;
+type Agent = "codex" | "deepseek";
+type Preferences = Partial<Record<Agent, Choice>> & { agent?: Agent };
 type Provider = {
   account?: { type: string; planType: string };
   models?: Model[];
@@ -449,7 +450,7 @@ export function Chat({
         }
       } catch {
         if (!disposed && current === revision.current)
-          setPreferenceError("Could not load model preferences.");
+          setPreferenceError("Could not load chat preferences.");
       }
     }
     void refresh();
@@ -459,15 +460,22 @@ export function Chat({
       window.removeEventListener("focus", refresh);
     };
   }, [id, newChat, userID]);
-  function saveChoice(agent: "codex" | "deepseek", choice: Choice) {
-    revision.current++;
+  function saveAgent(agent: Agent) {
+    setPreferences((current) => ({ ...current, agent }));
+    persist("preferences/agent", { agent });
+  }
+  function saveChoice(agent: Agent, choice: Choice) {
     setPreferences((current) => ({ ...current, [agent]: choice }));
+    persist("preferences/models", { provider: agent, ...choice });
+  }
+  function persist(path: string, body: object) {
+    revision.current++;
     writes.current = writes.current.then(async () => {
       try {
-        await send("preferences/models", { provider: agent, ...choice }, "PUT");
+        await send(path, body, "PUT");
         setPreferenceError("");
       } catch {
-        setPreferenceError("Could not save model preferences.");
+        setPreferenceError("Could not save chat preferences.");
       }
     });
   }
@@ -653,6 +661,7 @@ export function Chat({
           workspace={selected}
           workspaces={workspaces}
           preferences={preferences}
+          saveAgent={saveAgent}
           saveChoice={saveChoice}
           preferenceError={preferenceError}
           shared={!!shared}
@@ -710,6 +719,7 @@ const deepModels: Model[] = [
 }));
 function Conversation({
   preferences,
+  saveAgent,
   saveChoice,
   preferenceError,
   shared,
@@ -732,7 +742,8 @@ function Conversation({
 }: {
   draftKey: string;
   preferences: Preferences;
-  saveChoice: (agent: "codex" | "deepseek", choice: Choice) => void;
+  saveAgent: (agent: Agent) => void;
+  saveChoice: (agent: Agent, choice: Choice) => void;
   preferenceError: string;
   shared: boolean;
   projectAvailable: boolean;
@@ -751,13 +762,13 @@ function Conversation({
   connect: () => void;
   retryConnection: () => void;
 }) {
-  const [agent, setAgent] = useState(
-    thread
-      ? thread.provider || "codex"
+  const agent: Agent = thread
+    ? thread.provider || "codex"
+    : preferences.agent && agents.includes(preferences.agent)
+      ? preferences.agent
       : agents.includes("deepseek")
         ? "deepseek"
-        : "codex",
-  );
+        : "codex";
   const deep = agent === "deepseek",
     agentName = deep ? "DeepSeek" : "Codex";
   const [state, setState] = useState<DeepStatus>();
@@ -946,8 +957,8 @@ function Conversation({
           value={agent}
           disabled={!!id || busy}
           onChange={(e) => {
-            setAgent(e.target.value === "deepseek" ? "deepseek" : "codex");
-
+            saveAgent(e.target.value === "deepseek" ? "deepseek" : "codex");
+            chooseProject(false);
             setError("");
           }}
         >

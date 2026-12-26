@@ -25,6 +25,7 @@ type Preference struct {
 	Effort string `json:"effort"`
 }
 type Reply struct {
+	Agent            string                `json:"agent,omitempty"`
 	Preferences      map[string]Preference `json:"preferences,omitempty"`
 	Saved            bool                  `json:"saved,omitempty"`
 	Models           []codex.Model         `json:"models,omitempty"`
